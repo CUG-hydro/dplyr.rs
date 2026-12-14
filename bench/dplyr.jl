@@ -1,4 +1,4 @@
-using DataFrames, dplyr
+using DataFrames, TableAlgebra
 
 numeric_query = """@dplyr d |>
     filter(Q > 15) |>

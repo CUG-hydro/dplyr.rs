@@ -1,5 +1,5 @@
 # julia --project=julia bench/string_keys.jl ordered|shuffled|high [--once]
-using DataFrames, dplyr, Random, Statistics
+using DataFrames, TableAlgebra, Random, Statistics
 
 stats(d) = @dplyr d |>
     group_by(site) |>

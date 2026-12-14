@@ -29,7 +29,7 @@ if !isempty(ARGS)
     exit()
 end
 
-using Random, Statistics, dplyr
+using Random, Statistics, TableAlgebra
 
 function trial(name, query, df)
     result = query(df)

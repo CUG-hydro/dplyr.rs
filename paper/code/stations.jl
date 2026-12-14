@@ -1,4 +1,4 @@
-using DataFrames, dplyr
+using DataFrames, TableAlgebra
 
 obs = DataFrame(site=["A", "A", "A", "B", "B", "C", "C"],
                 flow=[99.0, 100.0, missing, 80.0, 90.0, NaN, missing])

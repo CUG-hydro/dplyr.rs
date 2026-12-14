@@ -21,7 +21,7 @@ JULIA = ["julia", "--startup-file=no", "--threads=1", f"--project={PROJECT}"]
 ENGINES = {
     "R dplyr": ["Rscript", "--vanilla", HERE / "dplyr.R"],
     "TidierData.jl": [*JULIA, HERE / "tidierdata.jl"],
-    "dplyr.jl": [*JULIA, HERE / "dplyr.jl"],
+    "TableAlgebra.jl": [*JULIA, HERE / "dplyr.jl"],
 }
 
 
@@ -73,9 +73,9 @@ def once(cmd, path):
 
 def benchmark(directory, rows, reps, engines, keys=None):
     if keys:
-        encoded = [*engines["dplyr.jl"], "encoded_keys"]
+        encoded = [*engines["TableAlgebra.jl"], "encoded_keys"]
         engines = {name: [*cmd, "keys"] for name, cmd in engines.items()}
-        engines["dplyr.jl + group_key"] = encoded
+        engines["TableAlgebra.jl + group_key"] = encoded
 
     def make(n):
         path = directory / f"{n}.bin"
@@ -119,13 +119,13 @@ if __name__ == "__main__":
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--reps", type=int, default=7)
     parser.add_argument("--keys", choices=["ordered", "shuffled", "high"], help="benchmark string group keys")
-    parser.add_argument("--sysimage", type=Path, help="also run dplyr.jl with a Julia system image")
+    parser.add_argument("--sysimage", type=Path, help="also run TableAlgebra.jl with a Julia system image")
     args = parser.parse_args()
     if min(args.rows, args.reps) < 1:
         parser.error("--rows and --reps must be positive")
     engines = ENGINES.copy()
     if args.sysimage:
         image = args.sysimage.resolve(strict=True)
-        engines["dplyr.jl + sysimage"] = [*JULIA, "-J", image, HERE / "dplyr.jl"]
+        engines["TableAlgebra.jl + sysimage"] = [*JULIA, "-J", image, HERE / "dplyr.jl"]
     with tempfile.TemporaryDirectory() as work:
         benchmark(Path(work), args.rows, args.reps, engines, args.keys)

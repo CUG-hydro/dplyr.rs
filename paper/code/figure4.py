@@ -11,8 +11,8 @@ ENGINES = {
     "r": "R dplyr",
     "tidier": "TidierData.jl",
     "meta": "DataFramesMeta.jl",
-    "dplyr": "dplyr.jl",
-    "pure": "dplyr.jl (pure)",
+    "dplyr": "TableAlgebra.jl",
+    "pure": "TableAlgebra.jl (pure)",
 }
 METRICS = ("first", "warm", "rss_mib")
 
@@ -24,9 +24,10 @@ def timings(path, count):
             if not line.startswith("|"):
                 continue
             fields = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if len(fields) != 5 or fields[1] not in ENGINES.values():
+            if len(fields) != 5 or fields[1] not in (*ENGINES.values(), "dplyr.jl", "dplyr.jl (pure)"):
                 continue
             case, engine, *values = fields
+            engine = {"dplyr.jl": "TableAlgebra.jl", "dplyr.jl (pure)": "TableAlgebra.jl (pure)"}.get(engine, engine)
             assert engine not in rows[case], (path, case, engine)
             assert all(Decimal(value).is_finite() and Decimal(value) > 0 for value in values)
             rows[case][engine] = values

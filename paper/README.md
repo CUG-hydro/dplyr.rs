@@ -4,10 +4,10 @@
 
 ## 先试一条查询
 
-[安装 dplyr.jl](../julia/README.md#安装) 后，下面的 Julia 代码可以直接运行。每个测站的流量列分别传给自定义函数 `amplitude`，A 站的极差为 985，B 站为 10。
+[安装 TableAlgebra.jl](../julia/README.md#安装) 后，下面的 Julia 代码可以直接运行。每个测站的流量列分别传给自定义函数 `amplitude`，A 站的极差为 985，B 站为 10。
 
 ```julia
-using DataFrames, dplyr
+using DataFrames, TableAlgebra
 
 obs = DataFrame(site=["A", "A", "B", "B"], flow=[5, 990, 80, 90])
 amplitude(x) = maximum(x) - minimum(x)
@@ -92,10 +92,10 @@ python3 bench/workflows.py --case inventory --reps 5
 |---|---|
 | `code/` | Julia、Rust、R 示例，正确性核验与实验驱动。驱动在临时目录生成输入，不向源码目录写数据。 |
 | [`verbs.svg`](verbs.svg) | 图 4（也是 README 主图），沿用[四方历史对照](../bench/verbs.svg)的 16 项任务，加入 DataFramesMeta.jl 后独立复测五种方式。 |
-| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。`r`、`meta`、`tidier`、`dplyr`、`pure` 分别指 R dplyr、DataFramesMeta.jl、TidierData.jl、dplyr.jl 默认路径和纯 Julia 路径。`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
+| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。`r`、`meta`、`tidier`、`dplyr`、`pure` 分别指 R dplyr、DataFramesMeta.jl、TidierData.jl、TableAlgebra.jl 默认路径和纯 Julia 路径。`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
 | `results/` | 论文补充实验的进程级记录。`packed_keys.csv` 为每对进程的批次中位数（µs），`session.csv` 为每步耗时（ms），`rust.csv` 为进程内中位数（ns）。 |
 
-五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
+原始计时日志保留当时的名称 `dplyr.jl`；汇总图表与正文统一显示为 `TableAlgebra.jl`。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
 
 在原复现步骤的临时 `DPLYR_BENCH_PROJECT` 中加入 DataFramesMeta.jl 0.15.7 后，按下列命令复测。驱动逐项校验结果，再轮换五种方式的启动次序。`$out/data` 是原步骤准备的示例数据目录。
 
@@ -176,11 +176,11 @@ python3 -B paper/code/startup.py "$out" scale > "$out/scaling.csv"
 
 ## 跨查询编译复用（第 4.6–4.7 节）
 
-[图 5、图 6 与配套表格](query-growth.png) 和第 7.2 节的三路径对照来自同一轮复测。dplyr.jl 使用 `c91ae87` 加本地整数求和与纯 Julia 执行器改动，原生库 `libdplyr_jl.dylib` 的 SHA-256 为 `a8619757d7f9c2d238e7ed974e886f06a928386365383f6df05500b89baacef2`。其余实验各自注明版本与计时边界。
+[图 5、图 6 与配套表格](query-growth.png) 和第 7.2 节的三路径对照来自同一轮复测。TableAlgebra.jl 使用 `c91ae87` 加本地整数求和与纯 Julia 执行器改动，原生库 `libdplyr_jl.dylib` 的 SHA-256 为 `a8619757d7f9c2d238e7ed974e886f06a928386365383f6df05500b89baacef2`。其余实验各自注明版本与计时边界。
 
 核对第 4.7 节的例子时，ID 1、3、9、10 分别对应 `q01_site`、`q01_zone`、`q03_site`、`q09_site`。第 1 轮中，它们分别是第 7、10、14、19 条提交的查询。按 `round` 和 `id` 配对，按 `position` 还原提交顺序。四包核对列名、数值与行序，不要求整数和浮点数的存储类型相同。
 
-48 条查询逐一对照：[R dplyr](code/queries_48.R) · [dplyr.jl](code/queries_48.jl) · [同一份 10 万行输入](data/groups.csv.gz)。24 个组合逐对列出，每对分别按测站 `site`、区域 `zone` 分组。注释中的 `id` 对应 `combinations.csv`，并非执行顺序。从仓库根目录运行，可查看 `q01_site`、`q01_zone` 等结果表：
+48 条查询逐一对照：[R dplyr](code/queries_48.R) · [TableAlgebra.jl](code/queries_48.jl) · [同一份 10 万行输入](data/groups.csv.gz)。24 个组合逐对列出，每对分别按测站 `site`、区域 `zone` 分组。注释中的 `id` 对应 `combinations.csv`，并非执行顺序。从仓库根目录运行，可查看 `q01_site`、`q01_zone` 等结果表：
 
 ```sh
 R --vanilla -e 'source("paper/code/queries_48.R"); print(q01_site)'

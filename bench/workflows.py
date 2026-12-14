@@ -39,16 +39,16 @@ def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41, da
     r = ["Rscript", "--vanilla", HERE / "workflows.R", workload]
     julia = [*JULIA, HERE / "workflows.jl"]
     commands = [r, [*julia, "tidier", workload], [*julia, "dplyr", workload]]
-    names = ["R dplyr", "TidierData.jl", "dplyr.jl"]
+    names = ["R dplyr", "TidierData.jl", "TableAlgebra.jl"]
     if workload in EXAMPLES or workload == "huber":
         commands.append([*julia, "pure", workload])
-        names.append("dplyr.jl (pure)")
+        names.append("TableAlgebra.jl (pure)")
     if dataframes_meta:
         commands.append([*julia, "meta", workload])
         names.append("DataFramesMeta.jl")
     if baseline:
         commands.append([*JULIA, f"--project={baseline}", HERE / "workflows.jl", "dplyr", workload])
-        names.append("dplyr.jl (baseline)")
+        names.append("TableAlgebra.jl (baseline)")
     header, expected = result(r, path)
     for name, cmd in zip(names[1:], commands[1:]):
         got_header, got = result(cmd, path)

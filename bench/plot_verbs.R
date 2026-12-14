@@ -6,11 +6,11 @@ args <- commandArgs(trailingOnly = TRUE)
 figures <- "--figures" %in% args
 paper <- figures || "--paper" %in% args
 colours <- c("R dplyr" = "#2169AE", "TidierData.jl" = "#CB3C33",
-             "dplyr.jl (default)" = "#00785E", "dplyr.jl (pure Julia)" = "#8346B5")
+             "TableAlgebra.jl (default)" = "#00785E", "TableAlgebra.jl (pure Julia)" = "#8346B5")
 if (paper) colours <- append(colours, c("DataFramesMeta.jl" = "#A86D00"), after = 2L)
 engine_codes <- c("r", "tidier", "meta", "dplyr", "pure")
 if (figures) {
-  colours["dplyr.jl (default)"] <- "#7B8187"
+  colours["TableAlgebra.jl (default)"] <- "#7B8187"
   order <- c(1L, 3L, 2L, 4L, 5L)
   colours <- c(colours[order], "dplyr-rs" = "#00785E")
   names(colours)[2] <- "DFMeta.jl"
@@ -50,7 +50,7 @@ slow_queries <- function(data) {
                     (phase == "Repeated execution" & engine %in% c("TidierData.jl", "DataFramesMeta.jl")))
   ref <- aggregate(ms ~ task + phase, peers, min)
   times <- merge(
-    subset(data, startsWith(as.character(engine), "dplyr.jl")), ref,
+    subset(data, startsWith(as.character(engine), "TableAlgebra.jl")), ref,
     by = c("task", "phase"), suffixes = c("", "_ref")
   )
   subset(times, ifelse(phase == "First execution", ms >= 10 * ms_ref, ms > ms_ref))
@@ -102,7 +102,7 @@ write_plot <- function(figure, path, n_tasks, width = n_tasks + 3.5, height = 7.
 
   for (engine in names(colours)) {
     colour <- colours[[engine]]
-    size <- if (!paper) 14 else if (figures && engine == "dplyr.jl (pure Julia)") 11 else 8.5
+    size <- if (!paper) 14 else if (figures && engine == "TableAlgebra.jl (pure Julia)") 11 else 8.5
     symbol <- switch(engine, "R dplyr" = "#r-logo", "dplyr-rs" = "#rust", "#julia-dots")
     selector <- sprintf(".//d1:circle[contains(@style, 'fill: %s;')]", colour)
     points <- xml_find_all(doc, selector, ns)
@@ -171,7 +171,7 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
   labs(
     title = "Single verbs (left) and workflows (right)",
     subtitle = paste(
-      "Lower is faster (log scale). Red boxes flag either dplyr.jl mode:",
+      "Lower is faster (log scale). Red boxes flag either TableAlgebra.jl mode:",
       "first ≥ 10× R dplyr time, or repeated slower than R dplyr or TidierData.jl."
     ),
     x = "Operation", y = "Median elapsed time (ms)", colour = "Implementation",

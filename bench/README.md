@@ -1,6 +1,6 @@
-# dplyr 性能对照
+# TableAlgebra.jl 性能对照
 
-[主基准](../paper/README.md#文件与统计口径)对照五种执行方式。本页保留[四方历史对照](#表操作10-万行四种执行方式对照)：R dplyr、TidierData.jl、dplyr.jl 默认路径及纯 Julia 路径。默认路径可调用 Rust，但并非每条查询都调用；纯 Julia 路径禁用动态库，每个宏都加 `julia_only=true`。两者共用查询定义。Apple M5 Max，单线程，普通包，无自定义系统镜像。各实现读取相同输入，先核对结果，再计时。其余历史实验保留各自的对照组。
+[主基准](../paper/README.md#文件与统计口径)对照五种执行方式。本页保留[四方历史对照](#表操作10-万行四种执行方式对照)：R dplyr、TidierData.jl、TableAlgebra.jl 默认路径及纯 Julia 路径。历史记录中的 `dplyr.jl` 是本包旧名。默认路径可调用 Rust，但并非每条查询都调用；纯 Julia 路径禁用动态库，每个宏都加 `julia_only=true`。两者共用查询定义。Apple M5 Max，单线程，普通包，无自定义系统镜像。各实现读取相同输入，先核对结果，再计时。其余历史实验保留各自的对照组。
 
 ## 真实数据工作流
 
@@ -18,7 +18,7 @@ python3 bench/workflows.py --case mutate --reps 7
 
 三方的列名、组序和数值均一致。首次执行从解析查询代码到返回结果表，计入宏展开、首次 JIT 和结果排序，不计包加载与建表。TidierData 在计时内对齐 R 的组序；航班结果也解除剩余分组。首次与峰值 RSS 各取 7 个进程的中位数；稳定执行取同一进程 41 次单次查询的中位数。各格依次为首次执行（ms）／稳定执行（ms）／进程峰值（MiB）。
 
-| 工作流 | R dplyr | TidierData.jl | dplyr.jl |
+| 工作流 | R dplyr | TidierData.jl | TableAlgebra.jl |
 |---|---:|---:|---:|
 | 臭氧，5 组 | 5.52 / 0.92 / 89.5 | 2573.23 / 0.12 / 449.1 | 12.25 / 0.11 / 344.5 |
 | 航班筛选分组，33.7 万行 | 8.81 / 2.98 / 136.1 | 2934.85 / 1.68 / 526.4 | 15.78 / 1.99 / 395.4 |
@@ -103,7 +103,7 @@ dplyr.jl 首次比向量化 R 少用约 1.36 秒；稳定时两种 Julia 实现�
 
 五项工作流的前四列均来自本轮复测。各格为首次 ms／稳定 ms／峰值 MiB。首次和峰值取 5 个新进程的中位数，稳定取同进程 41 次的中位数。末列保留前三项在大表优化前的工作树快照（基于 `794045e`，含当时未提交的优化），本轮未重测，不入图。
 
-| 查询 | R dplyr | TidierData.jl | dplyr.jl 默认 | dplyr.jl 纯 Julia | 该轮优化前 dplyr.jl |
+| 查询 | R dplyr | TidierData.jl | TableAlgebra.jl 默认 | TableAlgebra.jl 纯 Julia | 该轮优化前 dplyr.jl |
 |---|---:|---:|---:|---:|---:|
 | `species`（9 行） | 6.693 / 1.503 / 90.8 | 2775.705 / 0.097 / 462.5 | 6.119 / 0.043 / 411.5 | 6.604 / 0.012 / 406.1 | 82.714 / 0.048 / 359.2 |
 | `hurricanes`（140 行） | 9.766 / 3.335 / 92.3 | 2995.285 / 0.455 / 469.1 | 6.789 / 0.322 / 428.7 | 6.747 / 0.331 / 416.1 | 91.474 / 0.425 / 368.8 |
@@ -171,15 +171,15 @@ dplyr.jl 首次比向量化 R 少用约 1.36 秒；稳定时两种 Julia 实现�
 
 ## 表操作：10 万行四种执行方式对照
 
-![R dplyr、TidierData.jl、dplyr.jl 默认与纯 Julia 路径的首次和稳定耗时（ms，对数轴）：虚线左侧为 11 项单动词，右侧为 5 项工作流。](verbs.svg)
+![R dplyr、TidierData.jl、TableAlgebra.jl 默认与纯 Julia 路径的首次和稳定耗时（ms，对数轴）：虚线左侧为 11 项单动词，右侧为 5 项工作流。](verbs.svg)
 
-虚线左侧为 11 项单动词，右侧为[五项工作流](#组合查询文档案例与-huber-回归)。图中 16 项均按原输入和计时口径在本轮复测。输入规模不同，不宜横向比较不同任务的耗时。红框对两条 dplyr.jl 路径使用相同标准：首次耗时至少为 R 的 10 倍，或稳定耗时高于 R 和 TidierData 中较快者。
+虚线左侧为 11 项单动词，右侧为[五项工作流](#组合查询文档案例与-huber-回归)。图中 16 项均按原输入和计时口径在本轮复测。输入规模不同，不宜横向比较不同任务的耗时。红框对两条 TableAlgebra.jl 路径使用相同标准：首次耗时至少为 R 的 10 倍，或稳定耗时高于 R 和 TidierData 中较快者。
 
 [Full-size chart](verbs.svg) · [Plot script](plot_verbs.R) (`Rscript bench/plot_verbs.R` from the repository root)
 
 `python3 bench/verbs.py --case <动词> --rows 100000 --reps 3 --warm-reps 21`。Apple M5 Max，单线程，R 4.6.2 / dplyr 1.2.1，Julia 1.13.4 / DataFrames 1.8.3 / TidierData 0.17.2。各格依次为首次执行 ms／稳定执行 ms／新进程峰值 MiB。首次取 3 个新进程的中位数，包含解析、宏展开、首次 JIT 和结果构造，不含包加载和输入准备；稳定取同一进程 21 次单次查询的中位数。
 
-| 查询 | R dplyr | TidierData.jl | dplyr.jl 默认 | dplyr.jl 纯 Julia |
+| 查询 | R dplyr | TidierData.jl | TableAlgebra.jl 默认 | TableAlgebra.jl 纯 Julia |
 |---|---:|---:|---:|---:|
 | `mutate`，逐行新增列 total = x + y | 2.618 / 0.346 / 104.8 | 838.897 / 0.297 / 402.1 | 6.738 / 0.174 / 426.8 | 6.604 / 0.140 / 425.4 |
 | 分组 `across`，两列求和 | 8.977 / 2.044 / 109.5 | 1784.738 / 0.897 / 448.7 | 1.164 / 0.447 / 425.7 | 1.140 / 0.461 / 424.7 |
@@ -193,7 +193,7 @@ dplyr.jl 首次比向量化 R 少用约 1.36 秒；稳定时两种 Julia 实现�
 | `left_join`，连接 37 行查找表 | 4.908 / 2.511 / 113.3 | 1249.757 / 2.104 / 430.7 | 2.099 / 1.492 / 431.6 | 2.191 / 1.500 / 430.7 |
 | `bind_rows`，追加 1 000 行 | 0.955 / 0.562 / 106.3 | 123.718 / 0.495 / 365.4 | 3.942 / 0.104 / 426.7 | 3.987 / 0.137 / 425.2 |
 
-十一项结果的列名、数值及行顺序均逐行一致；独立分组另核对分组键、组顺序及组内行号。为保证同序，TidierData 查询对 `across`、`count` 的结果和分组视图按键排序，连接结果按输入行号排序。按中位数计，两条 dplyr.jl 路径首次均有 6/11 项快于 R、11/11 项快于 TidierData。稳定执行时，默认路径分别有 10/11 和 9/11 项快于 R 和 TidierData；纯 Julia 路径均为 11/11 项。`rename` 和 `relocate` 的两条路径共用同一实现，列复制耗时随进程波动，不据单轮结果判定二者快慢。
+十一项结果的列名、数值及行顺序均逐行一致；独立分组另核对分组键、组顺序及组内行号。为保证同序，TidierData 查询对 `across`、`count` 的结果和分组视图按键排序，连接结果按输入行号排序。按中位数计，两条 TableAlgebra.jl 路径首次均有 6/11 项快于 R、11/11 项快于 TidierData。稳定执行时，默认路径分别有 10/11 和 9/11 项快于 R 和 TidierData；纯 Julia 路径均为 11/11 项。`rename` 和 `relocate` 的两条路径共用同一实现，列复制耗时随进程波动，不据单轮结果判定二者快慢。
 
 单步新增列的 `mutate` 仍复制所有输入列。分段诊断中，垃圾回收落在查询内时可增加约 3.4 ms；`bind_rows`、`rename` 和 `relocate` 已基本不触发方法 JIT。诊断不改变主图的计时边界。历史上另用 3 对新进程复测稳定执行，每进程取 21 次的中位数，dplyr.jl 为 0.192、0.175、0.154 ms，TidierData.jl 为 0.156、0.329、0.360 ms。两者快慢随轮次变化，不能据图中单次对照认定稳定领先。追加复测不入图。
 
@@ -203,7 +203,7 @@ dplyr.jl 首次比向量化 R 少用约 1.36 秒；稳定时两种 Julia 实现�
 
 ## 汇总、排序与列移动：执行路径
 
-无分组 `summarize` 在共享执行器按规约计划选路，单动词和组合查询使用相同规则。普通及定步长视图中的 `Int64` 列可直接求极值；求和与均值在累加时对整数绝对值按位取或，得到最大绝对值的上界；若上界过大，再检查实际极值。`Int64` 求和不转浮点数：有溢出风险时改用 `Int128` 累加，仅在最终有效和越界时抛错。均值另检查浮点精度。两条 dplyr.jl 路径共用该整列归约，不能使用时，纯 Julia 路径改用通用 Julia 汇总。
+无分组 `summarize` 在共享执行器按规约计划选路，单动词和组合查询使用相同规则。普通及定步长视图中的 `Int64` 列可直接求极值；求和与均值在累加时对整数绝对值按位取或，得到最大绝对值的上界；若上界过大，再检查实际极值。`Int64` 求和不转浮点数：有溢出风险时改用 `Int128` 累加，仅在最终有效和越界时抛错。均值另检查浮点精度。两条 TableAlgebra.jl 路径共用该整列归约，不能使用时，纯 Julia 路径改用通用 Julia 汇总。
 
 `arrange` 在间接索引的行视图上只收集排序键，避免每次比较都回查父表；不复制整张输入表来排序。对值域紧凑的整数键作稳定计数排序。混排重复字符串时，先按字典序给不同标签编号，再使用同一排序路径；标签过多或键含缺失值时不强制编码。一般内置类型只在前序键并列的行中比较下一键，自定义类型保留原比较逻辑。`relocate` 只解析一次字面列名，再按输入表的列号排出目标顺序，一次复制所有列，不与输入共享列。宽表对照（16 行、512 列，移动每四列中的一列）中，稳定耗时由 114.7 降至 71.8 µs，单次分配由 211 降至 154 kB。窄而长的表主要耗时在列复制，不能按此比例外推。
 
@@ -357,8 +357,8 @@ julia --startup-file=no --project="$DPLYR_BENCH_PROJECT" -e '
     Pkg.develop(path="julia")
     Pkg.add([PackageSpec(name="DataFrames", version="1.8.3"),
              PackageSpec(name="TidierData", version="0.17.2")])
-    using dplyr
-    @assert realpath(pathof(dplyr)) == realpath("julia/src/dplyr.jl")'
+    using TableAlgebra
+    @assert realpath(pathof(TableAlgebra)) == realpath("julia/src/TableAlgebra.jl")'
 { git rev-parse HEAD; git status --short; uname -sm; julia --version; Rscript --version; rustc --version; python3 --version; } > "$out/environment.txt" 2>&1
 ```
 

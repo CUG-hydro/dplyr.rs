@@ -1,10 +1,10 @@
 [deps]
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 TidierData = "fe2206b3-d496-4ee9-a338-6a095c4ece80"
-dplyr = "59a14857-bdb0-47ff-aa35-ba98a829a82b"
+TableAlgebra = "59a14857-bdb0-47ff-aa35-ba98a829a82b"
 
 [sources]
-dplyr = {path = "../julia"}
+TableAlgebra = {path = "../julia"}
 
 [compat]
 DataFrames = "1"

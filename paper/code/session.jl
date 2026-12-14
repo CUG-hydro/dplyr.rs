@@ -3,8 +3,8 @@ using DataFrames
 if ARGS[1] == "tidier"
     using TidierData
 else
-    using dplyr
-    workload = joinpath(dirname(pathof(dplyr)), "precompile.jl")
+    using TableAlgebra
+    workload = joinpath(dirname(pathof(TableAlgebra)), "precompile.jl")
     @assert iszero(filesize(workload)) == (ARGS[1] == "no_workload")
 end
 

@@ -1,5 +1,5 @@
 # One fresh process per query. Loading, input construction and validation are not timed.
-using DataFrames, dplyr, Statistics
+using DataFrames, TableAlgebra, Statistics
 
 count_rows(d) = @dplyr d summarise(rows = n())
 total(d) = @dplyr d summarise(value = sum(Q, na_rm = true))

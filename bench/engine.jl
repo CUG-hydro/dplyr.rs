@@ -5,7 +5,7 @@ if pure
     engine = "dplyr"  # Use the exact same query definitions.
 end
 if engine == "dplyr"
-    using dplyr, Libdl
+    using TableAlgebra, Libdl
     @assert any(contains("libdplyr_jl"), dllist()) == !pure
 elseif engine == "meta"
     using DataFramesMeta

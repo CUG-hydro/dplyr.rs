@@ -17,8 +17,8 @@ CASES = (*FIGURE_CASES, "mutate_nested", "mutate_grouped", "mutate_mixed", "bind
 ENGINES = {
     "R dplyr": ["Rscript", "--vanilla", HERE / "verbs.R"],
     "TidierData.jl": [*JULIA, HERE / "verbs.jl", "tidier"],
-    "dplyr.jl": [*JULIA, HERE / "verbs.jl", "dplyr"],
-    "dplyr.jl (pure)": [*JULIA, HERE / "verbs.jl", "pure"],
+    "TableAlgebra.jl": [*JULIA, HERE / "verbs.jl", "dplyr"],
+    "TableAlgebra.jl (pure)": [*JULIA, HERE / "verbs.jl", "pure"],
 }
 
 
