@@ -46,7 +46,7 @@ end
     for (x, y) in ((lhs, rhs), (lhs[1:3, :], rhs), (lhs[1:0, :], rhs), (lhs, rhs[1:0, :]),
                    (DataFrame(key=[2, 1]), DataFrame(key=[1], value=[true])))
         expected = leftjoin(x, y; on=:key, order=:left)
-        @test isequal(dplyr.unique_right_join(x, y, :key, :left_join), expected)
+        @test isequal(TableAlgebra.unique_right_join(x, y, :key, :left_join), expected)
         out = @dplyr x left_join(y; by=key)
         @test isequal(out, expected)
         @test eltype.(eachcol(out)) == eltype.(eachcol(expected))
@@ -60,7 +60,7 @@ end
 
     duplicate = rhs[[1, 2, 2], :]
     duplicate.value[3] = 3
-    @test isnothing(dplyr.unique_right_join(lhs, duplicate, :key, :left_join))
+    @test isnothing(TableAlgebra.unique_right_join(lhs, duplicate, :key, :left_join))
     @test isequal((@dplyr lhs left_join(duplicate; by=key)), leftjoin(lhs, duplicate; on=:key, order=:left))
 end
 
@@ -70,7 +70,7 @@ end
     rhs = DataFrame(key=[3, -1], value=Union{Missing,Float64}[missing, 1.5])
     expected = DataFrame(label=["a", "b", "c"], key=[-1, 3, -1], alias=["a", "b", "c"],
                          value=Union{Missing,Float64}[1.5, missing, 1.5])
-    @test isequal(dplyr.unique_right_join(lhs, rhs, :key), expected)
+    @test isequal(TableAlgebra.unique_right_join(lhs, rhs, :key), expected)
     out = @dplyr lhs inner_join(rhs; by=key)
     @test isequal(out, expected)
     @test eltype.(eachcol(out)) == eltype.(eachcol(expected))
@@ -82,7 +82,7 @@ end
     @test rhs.value[2] == 1.5
 
     for (left, right) in ((lhs[1:0, :], rhs), (lhs, rhs[1:0, :]))
-        @test isequal(dplyr.unique_right_join(left, right, :key), expected[1:0, :])
+        @test isequal(TableAlgebra.unique_right_join(left, right, :key), expected[1:0, :])
         empty_join = @dplyr left inner_join(right; by=key)
         @test isequal(empty_join, expected[1:0, :])
         @test eltype.(eachcol(empty_join)) == eltype.(eachcol(expected))
@@ -93,14 +93,14 @@ end
     wide = DataFrame(key=[typemin(Int), -1, typemax(Int)], value=[1, 2, 3])
     tagged = colmetadata!(copy(rhs), :value, "units", "m"; style=:note)
     for right in (duplicate, wide, tagged)
-        @test isnothing(dplyr.unique_right_join(lhs, right, :key))
+        @test isnothing(TableAlgebra.unique_right_join(lhs, right, :key))
         @test isequal((@dplyr lhs inner_join(right; by=key)), innerjoin(lhs, right; on=:key, order=:left))
     end
     @test colmetadata((@dplyr lhs inner_join(tagged; by=key)), :value, "units") == "m"
 
     left = metadata!(copy(lhs), "source", "lab"; style=:note)
     right = metadata!(copy(rhs), "source", "lab"; style=:note)
-    @test isnothing(dplyr.unique_right_join(left, right, :key))
+    @test isnothing(TableAlgebra.unique_right_join(left, right, :key))
     @test metadata((@dplyr left inner_join(right; by=key)), "source") == "lab"
 end
 
@@ -109,10 +109,10 @@ end
                   [typemin(Int), typemax(Int)], ["west", "east"])
         firstkey, lastkey = right
         left = [lastkey, firstkey, firstkey, lastkey]
-        @test dplyr.join_filter_rows(left, right, [4, 3, 4, 4], [3, 4]) == [1, 2, 4]
-        @test isnothing(dplyr.join_filter_rows(left, left, [4, 3, 4, 4], [4, 3, 4, 4]))
+        @test TableAlgebra.join_filter_rows(left, right, [4, 3, 4, 4], [3, 4]) == [1, 2, 4]
+        @test isnothing(TableAlgebra.join_filter_rows(left, left, [4, 3, 4, 4], [4, 3, 4, 4]))
     end
-    @test dplyr.join_filter_rows([-1, 0, 1, 2, 3], [0, 2], ones(5), ones(2)) == [2, 4]
+    @test TableAlgebra.join_filter_rows([-1, 0, 1, 2, 3], [0, 2], ones(5), ones(2)) == [2, 4]
 end
 
 @testset "inner_join followed by equality filter" begin

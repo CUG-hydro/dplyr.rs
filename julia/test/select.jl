@@ -102,20 +102,20 @@ end
     picked = @dplyr grouped select(z=x, site=g, -h)
     @test groupcols(picked) == [:site, :h]
     @test parent(picked) == DataFrame(h=df.h, z=df.x, site=df.g)
-    @test !dplyr.drop_policy(picked)
+    @test !TableAlgebra.drop_policy(picked)
     @test parent(@dplyr grouped select(-everything())) == df[:, [:g, :h]]
     @test_throws ArgumentError (@dplyr grouped select(g=x))
 
     renamed = @dplyr grouped rename(site=g, run=h)
     @test groupcols(renamed) == [:site, :run]
     @test parent(renamed) == DataFrame(site=df.g, run=df.h, x=df.x, y=df.y)
-    @test !dplyr.drop_policy(renamed)
+    @test !TableAlgebra.drop_policy(renamed)
     subset = grouped[[2]]
     rows = subset[1]
     swapped_group = @dplyr subset rename(x=g, g=x)
     @test groupcols(swapped_group) == [:x, :h]
     @test parent(swapped_group) == DataFrame(x=rows.g, h=rows.h, g=rows.x, y=rows.y)
-    @test !dplyr.drop_policy(swapped_group)
+    @test !TableAlgebra.drop_policy(swapped_group)
     parent(renamed).x[1] = 0
     @test groupcols(grouped) == [:g, :h]
 

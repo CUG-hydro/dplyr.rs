@@ -1,5 +1,5 @@
 using Test, DataFrames, CategoricalArrays
-using dplyr: count_rows
+using TableAlgebra: count_rows
 
 @testset "count rows" begin
     df = DataFrame(g=[2, 1, 2, 1], x=["a", "a", "b", "a"], n=1:4)
@@ -45,21 +45,21 @@ end
     df = DataFrame(k=["b", "a", "b", "a", "a", "b"],
                    j=lo .+ [2, 2, 0, 2, 2, 2], w=[4, 2, -2, 5, -7, -1])
     labels = [:k, :j]
-    @test !isnothing(dplyr.count_codes(df, labels))
+    @test !isnothing(TableAlgebra.count_codes(df, labels))
     @test (@dplyr df count(k, j; wt=w)) == DataFrame(k=["a", "b", "b"], j=[lo+2, lo, lo+2], n=[0, -2, 3])
     @test (@dplyr julia_only=true df count(j, k; wt=w, sort=true)) ==
         DataFrame(j=[lo+2, lo+2, lo], k=["b", "a", "b"], n=[3, 0, -2])
     df.j[1] = typemax(Int64)
-    @test isnothing(dplyr.count_codes(df, labels))
+    @test isnothing(TableAlgebra.count_codes(df, labels))
     @test (@dplyr df count(k, j; wt=w)).n == [0, -2, -1, 4]
 
     for keys in (["zzzzzz", "aaaaaa", "zzzzzz"], ["a\0", "a", "a\0"])
         data = DataFrame(k=keys)
-        @test isnothing(dplyr.count_codes(data, [:k]))
+        @test isnothing(TableAlgebra.count_codes(data, [:k]))
         @test (@dplyr data count(k)) == DataFrame(k=sort(unique(keys)), n=[1, 2])
     end
     data = DataFrame(k=["ê", "é", "ê"])
-    @test dplyr.count_codes(data, [:k]) == ([1, 0, 1], 2)
+    @test TableAlgebra.count_codes(data, [:k]) == ([1, 0, 1], 2)
 end
 
 @testset "count categorical groups with drop=false" begin

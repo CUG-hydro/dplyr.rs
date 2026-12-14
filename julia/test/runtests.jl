@@ -1,4 +1,4 @@
-using Test, DataFrames, dplyr
+using Test, DataFrames, TableAlgebra
 
 mean_ref(x) = sum(x) / length(x)
 
@@ -51,11 +51,11 @@ mean_ref(x) = sum(x) / length(x)
     @test isnan(only((@dplyr df summarise(m = mean(Q))).m))
     @test only((@dplyr df summarise(m = mean(Q, na_rm = true))).m) == 20.
     @test_throws ArgumentError (@dplyr df summarise(bad = sum(site)))
-    @test_throws ArgumentError dplyr.plan(:(summarise(x = median(Q))))
+    @test_throws ArgumentError TableAlgebra.plan(:(summarise(x = median(Q))))
     roots = Any[]
-    input, _ = dplyr.prepare(df.Q, false, roots)
+    input, _ = TableAlgebra.prepare(df.Q, false, roots)
     @test only(roots) === df.Q && input.data == pointer(df.Q)
-    @test dplyr.plan(:(summarise(x = sum(Q))))[1] == [:Q]
+    @test TableAlgebra.plan(:(summarise(x = sum(Q))))[1] == [:Q]
 end
 
 @testset "Julia functions in mutate" begin
@@ -163,7 +163,7 @@ end
     x = [NaN, -Inf, 1., Float64(2^53), Inf]
     d = DataFrame(; x)
     for op in (>, >=, <, <=, ==, !=), cutoff in (1, 2^53+1)
-        got = dplyr._before_mutate(d, op, :x, cutoff)
+        got = TableAlgebra._before_mutate(d, op, :x, cutoff)
         @test got.x == [v for v in x if !isnan(v) && op(v, cutoff)]
     end
 end
@@ -172,7 +172,7 @@ end
     for keys in (String[], Union{Missing,String}[missing, missing], ["a", "a", "界"],
                  ["界", missing, "", "a", missing, "界"], ["a", "b", "c", "a"])
         for v in (keys, view(keys, length(keys):-1:1))
-            codes, levels = dplyr.string_ranks(v)
+            codes, levels = TableAlgebra.string_ranks(v)
             @test isequal(levels, sort!(unique(v)))
             @test isequal(levels[codes], v)
             @test isequal(collect(group_key(v)), v)
@@ -207,7 +207,7 @@ end
         @test isequal(grouped(short), combine(groupby(short, [:k, :j]; sort=true), nrow => :rows))
     end
     roots = Any[]
-    input, levels = dplyr.prepare(df.k, true, roots)
+    input, levels = TableAlgebra.prepare(df.k, true, roots)
     @test only(roots) === df.k.codes && input.data == pointer(df.k.codes)
     @test levels === df.k.levels
     @test_throws ArgumentError (@dplyr df summarise(total = sum(k)))
@@ -224,8 +224,8 @@ end
         group_by(k, j)
         summarise(rows = n())
     end
-    names, steps, _ = dplyr.plan(code)
-    @test dplyr.key_candidates(df, names, steps) == [4, 5, 6]
+    names, steps, _ = TableAlgebra.plan(code)
+    @test TableAlgebra.key_candidates(df, names, steps) == [4, 5, 6]
     grouped(d) = @dplyr d begin
         filter(x > 15)
         filter(x < 100.0)
@@ -235,7 +235,7 @@ end
     encoded = DataFrame(x=df.x, k=group_key(df.k), j=group_key(df.j); copycols=false)
     @test isequal(grouped(df), grouped(encoded))
     @test isequal(grouped(df).k, ["a", "界"])
-    @test isnothing(dplyr.key_candidates(encoded, names, steps))
+    @test isnothing(TableAlgebra.key_candidates(encoded, names, steps))
     empty = @dplyr df begin
         filter(x > 15.5)
         filter(x < 0)
@@ -246,7 +246,7 @@ end
     df.x .= 15.0
     @test isempty(grouped(df))
     df.x .= 80.0
-    @test isnothing(dplyr.key_candidates(df, names, steps))
+    @test isnothing(TableAlgebra.key_candidates(df, names, steps))
 end
 
 @testset "numeric reduction contracts" begin

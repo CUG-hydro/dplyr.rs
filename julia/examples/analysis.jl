@@ -1,4 +1,4 @@
-using DataFrames, dplyr
+using DataFrames, TableAlgebra
 
 obs = DataFrame(site=["B", "A", "A", "B", "A", "C"], Q=[20., 16., 30., 19., NaN, 15.])
 out = @dplyr obs |>

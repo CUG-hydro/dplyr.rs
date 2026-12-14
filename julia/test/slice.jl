@@ -28,7 +28,7 @@ using Random: seed!
     grouped = @dplyr df group_by(g; drop=false)
     out = @dplyr grouped slice([2, 1, 2])
     @test groupcols(out) == [:g]
-    @test !dplyr.drop_policy(out)
+    @test !TableAlgebra.drop_policy(out)
     @test parent(out).id == [4, 2, 4, 3, 1, 3, 6]
     @test parent(@dplyr grouped slice_tail()).id == [4, 5, 6]
     @test parent(@dplyr grouped slice_head(prop=0.5)).id == [2, 1]

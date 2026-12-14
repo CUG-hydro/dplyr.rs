@@ -1,22 +1,22 @@
 @testset "query argument normalization" begin
     call = :(mutate(delta=high - low; by=site))
     positional = :(mutate(delta=high - low, by=site))
-    @test (@inferred dplyr.query_calls(call)) == dplyr.query_calls(Expr(:block, call))
-    @test (@inferred dplyr.ordered_args(call)) == positional.args[2:end]
+    @test (@inferred TableAlgebra.query_calls(call)) == TableAlgebra.query_calls(Expr(:block, call))
+    @test (@inferred TableAlgebra.ordered_args(call)) == positional.args[2:end]
 end
 
-using dplyr: Mutation, query_compare
+using TableAlgebra: Mutation, query_compare
 using Statistics: mean
 
 macro test_expression(rhs)
-    dplyr.expression_mutation(:result, rhs)
+    TableAlgebra.expression_mutation(:result, rhs)
 end
 
 @testset "reusable column expressions" begin
     df = DataFrame(g=["a", "b", "a", "b"], x=[2, missing, 5, 4], y=[3, 1, 2, 5], z=[1., 2., 3., 4.])
     first_formula = @test_expression (x - y) * (z + 1) + x * x
     second_formula = @test_expression y - mean(abs(z - 3))
-    @test first_formula.f isa dplyr.ColumnProgram
+    @test first_formula.f isa TableAlgebra.ColumnProgram
     @test typeof(first_formula.f) === typeof(second_formula.f)
     @test first_formula.inputs == [:x, :y, :z]
     @test isequal(first_formula(df.x, df.y, df.z), (df.x .- df.y) .* (df.z .+ 1) .+ df.x .* df.x)
@@ -31,12 +31,12 @@ end
     @test isempty((@dplyr df[1:0, :] mutate(a=(x - y) * (z + 1))).a)
     nan = DataFrame(x=[missing, NaN, 2.])
     cmp = @test_expression if_else(x > 1, :high, :low, :unknown)
-    @test cmp.f isa dplyr.ColumnProgram
+    @test cmp.f isa TableAlgebra.ColumnProgram
     @test (@dplyr nan mutate(a=if_else(x > 1, :high, :low, :unknown))).a == [:unknown, :unknown, :high]
 
     let (+) = (-)
         overridden = @test_expression (y + 1) + y
-        @test !(overridden.f isa dplyr.ColumnProgram)
+        @test !(overridden.f isa TableAlgebra.ColumnProgram)
         @test (@dplyr df mutate(a=(y + 1) + y)).a == fill(-1, nrow(df))
     end
     let minimum = maximum
@@ -52,7 +52,7 @@ end
     custom(y; shift) = (push!(calls, first(y)); y .+ shift)
     shift = 2
     opaque = @test_expression 2 * custom(y; shift=shift)
-    @test !(opaque.f isa dplyr.ColumnProgram)
+    @test !(opaque.f isa TableAlgebra.ColumnProgram)
     @test isempty(calls)
     @test (@dplyr df mutate(a=2 * custom(y; shift=shift))).a == 2 .* (df.y .+ shift)
     @test calls == [3]
@@ -151,7 +151,7 @@ Base.:(==)(x::FilterRank, y::FilterRank) = x.rank == y.rank ? missing : x.rank >
 
     grouped = @dplyr df |> group_by(g; drop=false) |> filter(x != y)
     @test groupcols(grouped) == [:g]
-    @test !dplyr.drop_policy(grouped)
+    @test !TableAlgebra.drop_policy(grouped)
     @test parent(grouped).id == [2, 3, 7]
     @test (@dplyr df filter(x != y; by=g)).id == [2, 3, 7]
     let (==) = (x, y) -> false
@@ -194,7 +194,7 @@ end
     @test df.x[4] == 0.0
     grouped = @dplyr df |> group_by(g; drop=false) |> filter(!isnan(x))
     @test groupcols(grouped) == [:g]
-    @test !dplyr.drop_policy(grouped)
+    @test !TableAlgebra.drop_policy(grouped)
     @test parent(grouped).id == [3, 4, 5, 6]
     @test parent(@dplyr df |> group_by(g) |> filter(n() == 3, !isnan(x))).id == [3, 5, 6]
 

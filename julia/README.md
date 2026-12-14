@@ -1,9 +1,9 @@
-# dplyr.jl
+# TableAlgebra.jl
 
 `@dplyr` 直接读写 DataFrames.jl 的表，不使用 CSV 或子进程。默认由 Julia 执行用户函数，符合条件的分组汇总交给 Rust。
 
 ```julia
-using DataFrames, dplyr
+using DataFrames, TableAlgebra
 
 obs = DataFrame(site=["A", "B", "A"], Q=[20., 12., 30.])
 @dplyr obs |>
@@ -22,7 +22,7 @@ obs = DataFrame(site=["A", "B", "A"], Q=[20., 12., 30.])
 
 纯 Julia 路径不调用 Rust。无分组的 `Int64` 列汇总与默认路径共用整列计算程序。对单个稠密 `Int64` 键和单项整数列汇总（或 `n()`），Julia 直接执行与默认路径相同格式的 `Step` 指令，支持汇总前后筛选和排序。它用键值与最小键的差作下标，只有键值跨度（最大值 − 最小值 + 1）不超过输入行数时才分配分组数组。按定宽短字符串分组的 `across` 也可复用 Julia 键编码。其他情况（如稀疏整数键或可缺失数值列）仍可用 DataFrames.jl 逐步执行。浮点归约顺序可能不同。
 
-若连动态库也不希望加载，在 `using dplyr` **之前**设置 `ENV["DPLYR_JL_LIBRARY"] = ""`，需要原生库的默认查询将报错。
+若连动态库也不希望加载，在 `using TableAlgebra` **之前**设置 `ENV["DPLYR_JL_LIBRARY"] = ""`，需要原生库的默认查询将报错。
 
 `mutate` 可直接调用自己编写的 Julia 函数，无需注册。`f(Q)` 传入整列（分组后传入组内列），`f.(Q)` 逐元素调用，两种写法都可传入多个列名。标量结果在组内重复，向量结果须与组内行数相同。赋值按书写顺序执行，返回新表，不修改输入。
 
@@ -69,7 +69,7 @@ end
 
 ### 与 TidierData.jl 对照
 
-dplyr.jl 以 R dplyr 为语义基准，保留 Julia 的 `@dplyr` 语法。[TidierData.jl v0.17.2](https://github.com/TidierOrg/TidierData.jl/tree/v0.17.2) 用于功能与性能对照；它导出的 44 个表动词名（含 `summarise` / `summarize`）均可在 `@dplyr` 内调用，但不以兼容其宏语法或重导出为目标。
+TableAlgebra.jl 以 R dplyr 为语义基准，保留 Julia 的 `@dplyr` 语法。[TidierData.jl v0.17.2](https://github.com/TidierOrg/TidierData.jl/tree/v0.17.2) 用于功能与性能对照；它导出的 44 个表动词名（含 `summarise` / `summarize`）均可在 `@dplyr` 内调用，但不以兼容其宏语法或重导出为目标。
 
 **已实现的表动词**（与 R dplyr 的差异见[功能测试覆盖表](../tests/testthat/COVERAGE.md)）
 
@@ -142,7 +142,7 @@ Julia 1.10 及以上，在 Julia REPL 中运行：
 
 ```julia
 using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia")
-using dplyr
+using TableAlgebra
 ```
 
 首次加载时，Julia 根据本机架构自动下载、校验并缓存动态库，无需安装 Rust 或 R。包尚未注册到 General，请使用上述仓库地址。示例若使用 `DataFrames`，请另行执行 `Pkg.add("DataFrames")`。

@@ -1,13 +1,13 @@
-using Test, DataFrames, dplyr
+using Test, DataFrames, TableAlgebra
 
 @testset "consecutive string key ranks" begin
     keys = repeat(Union{Missing,String}[missing, "界", "a", "界"]; inner=32)
-    codes, levels = dplyr.string_ranks(keys)
+    codes, levels = TableAlgebra.string_ranks(keys)
     @test isequal(levels, ["a", "界", missing])
     @test codes == repeat([3, 2, 1, 2]; inner=32)
 
     keys[1] = "a"
-    codes, levels = dplyr.string_ranks(keys)
+    codes, levels = TableAlgebra.string_ranks(keys)
     @test isequal(levels[codes], keys)
 end
 
@@ -19,13 +19,13 @@ end
     push!(keys, String(collect(codeunits(first(keys)))))
     for extra in (String[], ["abcdefghijklm"], Union{Missing,String}[missing])
         v = vcat(keys, extra)
-        codes, sorted = dplyr.string_ranks(v)
+        codes, sorted = TableAlgebra.string_ranks(v)
         @test isequal(sorted, sort!(unique(v)))
         @test isequal(sorted[codes], v)
     end
 
-    @test_throws DimensionMismatch dplyr.native_string_ranks(keys, Int64[])
-    @test_throws MethodError dplyr.native_string_ranks(keys, zeros(Int32, length(keys)))
+    @test_throws DimensionMismatch TableAlgebra.native_string_ranks(keys, Int64[])
+    @test_throws MethodError TableAlgebra.native_string_ranks(keys, zeros(Int32, length(keys)))
     encoded = group_key(keys)
     expected = copy(keys)
     keys[1] = "changed"

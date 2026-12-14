@@ -50,7 +50,7 @@ end
 
     grouped = @dplyr df group_by(a; drop=false)
     out = @dplyr grouped arrange(b; by_group=true)
-    @test groupcols(out) == [:a] && !dplyr.drop_policy(out)
+    @test groupcols(out) == [:a] && !TableAlgebra.drop_policy(out)
     @test parent(out) == df && parent(out).hits !== df.hits
     for T in (String, Union{Missing,String})
         payload = Vector{T}(undef, 2)
@@ -115,13 +115,13 @@ end
     g = @dplyr df group_by(g; drop=false)
     sorted = @dplyr g arrange(desc(x))
     @test groupcols(sorted) == [:g]
-    @test !dplyr.drop_policy(sorted)
+    @test !TableAlgebra.drop_policy(sorted)
     @test parent(sorted).id == [3, 5, 6, 1, 2, 4]
     @test parent(@dplyr g arrange(desc(x); by_group=true)).id == [2, 4, 3, 5, 1, 6]
     lowest = @dplyr g slice_min(x; prop=0.5)
     @test groupcols(lowest) == [:g]
     @test parent(lowest).id == [2, 4, 3, 5]
-    @test !dplyr.drop_policy(lowest)
+    @test !TableAlgebra.drop_policy(lowest)
     @test parent(@dplyr g slice_max(x; na_rm=true)).id == [3, 5, 6]
     @test (@dplyr g[[2, 1]] |> slice_min(x) |> ungroup()).id == [2, 4, 3, 5]
     @test (@dplyr df slice_min(x; by=g)).id == [3, 5, 2, 4, 6]

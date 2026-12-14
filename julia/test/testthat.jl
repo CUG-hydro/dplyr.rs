@@ -1,4 +1,4 @@
-using Test, DataFrames, dplyr
+using Test, DataFrames, TableAlgebra
 
 # Adapted from tidyverse/dplyr@819c99f; see tests/testthat/LICENSE.md.
 @testset "dplyr/testthat" begin

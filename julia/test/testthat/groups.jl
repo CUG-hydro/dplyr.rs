@@ -79,8 +79,8 @@ using Dates: Date, DateTime
     end
 
     # L464, L655: grouping remembers drop; missing columns are rejected.
-    @test dplyr.drop_policy(@dplyr group_by(g0, x)) === false
-    @test dplyr.drop_policy(empty) === true
+    @test TableAlgebra.drop_policy(@dplyr group_by(g0, x)) === false
+    @test TableAlgebra.drop_policy(empty) === true
     @test_throws ArgumentError (@dplyr group_by(df, unknown))
 end
 
@@ -166,7 +166,7 @@ end
     totals = @dplyr grouped tally(wt=z)
     @test groupcols(totals) == [:x]
     @test parent(totals) == DataFrame(x=[1, 1], y=[2, 3], n=[7, 5])
-    @test !dplyr.drop_policy(totals)
+    @test !TableAlgebra.drop_policy(totals)
     @test groupcols(@dplyr grouped count(wt=z)) == [:x, :y]
 
     # L23, L43: automatic name repair, explicit override and invalid name types.

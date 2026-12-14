@@ -1,4 +1,4 @@
-module dplyr
+module TableAlgebra
 
 using Base.BinaryPlatforms: HostPlatform
 using DataFrames: AbstractDataFrame, DataFrame, Not, groupby, groupindices, nrow, select!, transform!

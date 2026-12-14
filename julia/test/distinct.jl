@@ -48,13 +48,13 @@ Base.hash(::DistinctHashCollision, ::UInt) = UInt(0)
     df = DataFrame(id=[3, 1, 3, 2], label=Union{String,Missing}["c", missing, "c", "b"],
                    value=[3.0, -0.0, NaN, 2.0])
     for rows in ([4, 1, 1], Int[], BitVector([1, 1, 0, 1])), cols in (:, [:label, :id])
-        out = dplyr.gather_rows(df, rows, cols)
+        out = TableAlgebra.gather_rows(df, rows, cols)
         @test isequal(out, df[rows, cols])
         @test all(out[!, k] !== df[!, k] for k in propertynames(out))
     end
     @test isequal((@dplyr df distinct(label, id)), df[[1, 2, 4], [:label, :id]])
     for table in (view(df, [4, 2, 1], :), DataFrame(bits=trues(4)), DataFrame(x=view(df.id, 1:3); copycols=false))
-        @test isequal(dplyr.gather_rows(table, [3, 1]), table[[3, 1], :])
+        @test isequal(TableAlgebra.gather_rows(table, [3, 1]), table[[3, 1], :])
     end
     metadata!(df, "source", "note"; style=:note)
     colmetadata!(df, :label, "private", true)
@@ -69,8 +69,8 @@ end
     rows = [1, 2, 3, 4, 5, 9]
     keys = AbstractVector[df.g, df.x]
     # Force all non-representatives into the same probe chain, including across parents.
-    @test findall(dplyr.distinct_first_rows(keys, nrow(df))) == rows
-    @test !dplyr.distinct_fast_key(df.x)
+    @test findall(TableAlgebra.distinct_first_rows(keys, nrow(df))) == rows
+    @test !TableAlgebra.distinct_fast_key(df.x)
     @test isequal((@dplyr df distinct(g, x; keep_all=true)), df[rows, :])
 end
 

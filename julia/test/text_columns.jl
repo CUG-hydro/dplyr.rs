@@ -69,14 +69,14 @@ end
     df = DataFrame(g=["b,bb", "a,aa", "b,bb"], id=1:3, code=["x,y", "z,w", "r,s"])
     g = @dplyr df group_by(g; drop=false)
     parts = @dplyr g separate(g, (first, last), ',')
-    @test groupcols(parts) == [:g] && !dplyr.drop_policy(parts)
+    @test groupcols(parts) == [:g] && !TableAlgebra.drop_policy(parts)
     @test parent(parts).g == df.g && parent(parts).first == ["b", "a", "b"]
     joined = @dplyr g unite(code, (g, code), '/')
-    @test groupcols(joined) == [:g] && !dplyr.drop_policy(joined)
+    @test groupcols(joined) == [:g] && !TableAlgebra.drop_policy(joined)
     @test parent(joined).code == ["b,bb/x,y", "a,aa/z,w", "b,bb/r,s"]
     @test_throws ArgumentError @dplyr g unite(g, (g, code))
     rows = @dplyr g[[2]] separate_rows(g, code, ',')
-    @test groupcols(rows) == [:g] && !dplyr.drop_policy(rows)
+    @test groupcols(rows) == [:g] && !TableAlgebra.drop_policy(rows)
     @test parent(rows).id == [1, 1, 3, 3]
     @test parent(rows).g == ["b", "bb", "b", "bb"]
     @test parent(rows).code == ["x", "y", "r", "s"]

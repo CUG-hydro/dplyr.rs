@@ -23,10 +23,10 @@
 
     g = @dplyr df group_by(g; drop=false)
     kept = @dplyr g drop_missing(x)
-    @test groupcols(kept) == [:g] && !dplyr.drop_policy(kept)
+    @test groupcols(kept) == [:g] && !TableAlgebra.drop_policy(kept)
     @test parent(kept).id == [2, 3, 6]
     filled = @dplyr g fill_missing("down")
-    @test groupcols(filled) == [:g] && !dplyr.drop_policy(filled)
+    @test groupcols(filled) == [:g] && !TableAlgebra.drop_policy(filled)
     @test parent(filled).id == df.id
     @test isequal(parent(filled).x, [missing, 10, 20, 10, 20, 30, missing])
     @test isequal(parent(@dplyr g fill_missing(x, "up")).x, [20, 10, 20, 30, missing, 30, missing])
@@ -72,11 +72,11 @@ end
 
     g = @dplyr df group_by(g; drop=false)
     moved = @dplyr g relocate(g; after=id)
-    @test groupcols(moved) == [:g] && !dplyr.drop_policy(moved)
+    @test groupcols(moved) == [:g] && !TableAlgebra.drop_policy(moved)
     @test names(moved) == ["x", "y", "id", "g"]
     @test (@dplyr g[[2]] pull(id)) == [1, 3, 5]
     firsts = @dplyr g head(1)
-    @test groupcols(firsts) == [:g] && !dplyr.drop_policy(firsts)
+    @test groupcols(firsts) == [:g] && !TableAlgebra.drop_policy(firsts)
     @test parent(firsts).id == [2, 1, 7]
     @test isempty(parent(@dplyr g head(0)))
 end

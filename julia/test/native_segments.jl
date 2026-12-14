@@ -1,13 +1,13 @@
 module NativeSegmentTests
 
-using Test, DataFrames, Dates, dplyr
+using Test, DataFrames, Dates, TableAlgebra
 
 # Count actual ABI crossings, not syntax matches in a macro expansion.
 const native = Ref{Ptr{Cvoid}}(C_NULL)
 const segments = Vector{UInt32}[]
 function counted(inputs, width, rows, steps, count, ctx, emit)::Ptr{Cchar}
     push!(segments, [unsafe_load(steps, i).op for i in 1:Int(count)])
-    ccall(native[], Ptr{Cchar}, (Ptr{dplyr.Input}, Csize_t, Csize_t, Ptr{dplyr.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}),
+    ccall(native[], Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}),
           inputs, width, rows, steps, count, ctx, emit)
 end
 
@@ -19,13 +19,13 @@ end
         filter(total > !!level) |> arrange(desc(total))
     from_key(d, level) = @dplyr d |> group_by(k) |> summarise(rows=n()) |>
         filter(k >= !!level) |> arrange(k)
-    native[] = dplyr.postptr[]
-    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{dplyr.Input}, Csize_t, Csize_t, Ptr{dplyr.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
+    native[] = TableAlgebra.postptr[]
+    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
     try
         for entry in (native[] == C_NULL ? (C_NULL,) : (C_NULL, countedptr))
-            dplyr.postptr[] = entry
+            TableAlgebra.postptr[] = entry
             fused = entry != C_NULL
-            fused_int_sum = fused && dplyr.native_integer_sum[]
+            fused_int_sum = fused && TableAlgebra.native_integer_sum[]
             empty!(segments)
             @test query(df) == DataFrame(k=[2, 1, 3], total=[12, 3, 2])
             @test segments == (fused_int_sum ? [[12, 15, 18, 30]] : [])
@@ -178,19 +178,19 @@ end
             @test seen == [12., 3.] && length(segments) == Int(fused_int_sum)
         end
     finally
-        dplyr.postptr[] = native[]
+        TableAlgebra.postptr[] = native[]
     end
 end
 
 @testset "julia_only is local to one query" begin
     df = DataFrame(k=[2, 1, 2], x=[2^53, 3, 1])
     limit = 3
-    run, post = dplyr.runptr[], dplyr.postptr[]
+    run, post = TableAlgebra.runptr[], TableAlgebra.postptr[]
     native[] = run
-    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{dplyr.Input}, Csize_t, Csize_t, Ptr{dplyr.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
+    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
     empty!(segments)
     try
-        dplyr.runptr[] = dplyr.postptr[] = countedptr
+        TableAlgebra.runptr[] = TableAlgebra.postptr[] = countedptr
         out = @dplyr julia_only=true df |> group_by(k) |> summarise(total=sum(x)) |>
             filter(total > !!limit) |> arrange(desc(total))
         @test out == DataFrame(k=[2], total=[2^53 + 1])
@@ -204,9 +204,9 @@ end
         @test (@dplyr julia_only=true summarise(df; s=sum(x), by=nothing)).s == [2^53 + 4]
         @test isempty(segments)
         @test (@dplyr julia_only=false df |> group_by(k) |> summarise(s=sum(x))).s == [3, 2^53 + 1]
-        @test segments == (dplyr.native_integer_sum[] ? [[12, 15]] : [])
+        @test segments == (TableAlgebra.native_integer_sum[] ? [[12, 15]] : [])
     finally
-        dplyr.runptr[], dplyr.postptr[] = run, post
+        TableAlgebra.runptr[], TableAlgebra.postptr[] = run, post
     end
     @test_throws ArgumentError macroexpand(@__MODULE__, :(@dplyr julia_only=1 df summarise(s=sum(x))))
 end
