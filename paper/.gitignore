@@ -13,6 +13,4 @@
 !/data/queries.csv
 !/results/
 /results/*
-!/results/figure4-verbs.log
-!/results/figure4-workflows.log
 !/results/queries_rs.csv

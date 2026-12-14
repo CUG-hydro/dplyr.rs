@@ -208,7 +208,7 @@ function run_plan(df::AbstractDataFrame, inputs, steps, outputs; native=true)
     end
     backend = BACKEND[]
     backend === nothing && error("native execution disabled; load TidyPolars or use @dplyr julia_only=true")
-    backend.run(df, inputs, steps, outputs)
+    getfield(backend, :run)(df, inputs, steps, outputs)
 end
 
 function run_julia(df, inputs, steps, outputs)

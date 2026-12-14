@@ -100,7 +100,7 @@ end
             length(col) == n && gatherable(col) || return nothing
         end
     end
-    rows = left ? left_join_rows(lkey, rkey) : unique_right_rows(lkey, rkey)
+    rows = left ? left_join_rows(lkey, rkey, length(rnames) - 1) : unique_right_rows(lkey, rkey)
     isnothing(rows) && return nothing
     lrows, rrows = rows
     columns = AbstractVector[]
@@ -116,15 +116,18 @@ end
     DataFrame(columns, names; copycols=false)
 end
 
-function left_join_rows(lkey::Vector{K}, rkey::Vector{K}) where K
+function left_join_rows(lkey::Vector{K}, rkey::Vector{K}, nvalues) where K
     lookup = hash_right_lookup(rkey)
-    isnothing(lookup) ? nothing : (:, map(lookup, lkey))
+    isnothing(lookup) && return nothing
+    # Materialize indices only when multiple right columns share them.
+    rows = (lookup(k) for k in lkey)
+    (:, nvalues > 1 ? collect(rows) : rows)
 end
 
 # DataFrames widens right columns even when every left key matches.
-function left_join_column(col::Vector{T}, rows::Vector{Int}) where T
+function left_join_column(col::Vector{T}, rows) where T
     out = Vector{Union{Missing,T}}(undef, length(rows))
-    for (i, j) in pairs(rows)
+    for (i, j) in enumerate(rows)
         out[i] = iszero(j) ? missing : col[j]
     end
     out

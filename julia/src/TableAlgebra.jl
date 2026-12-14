@@ -9,7 +9,7 @@ export @dplyr, group_key
 # 原生后端（TidyPolars）在加载时注册；缺省时使用 Julia 执行器。
 const BACKEND = Ref{Any}(nothing)
 native_ready() = BACKEND[] !== nothing
-post_ready() = (backend = BACKEND[]; backend !== nothing && backend.post_ready())
+post_ready() = (backend = BACKEND[]; backend !== nothing && getfield(backend, :post_ready)())
 
 # Field order and opcodes are shared with TidyPolars/native/src/lib.rs.
 struct Step
@@ -61,7 +61,7 @@ function string_ranks(v::AbstractVector{T}, codes=Vector{Int64}(undef, length(v)
     runs = has_key_runs(v)
     if v isa Vector{String} && length(v) >= 16384 && !runs
         backend = BACKEND[]
-        backend !== nothing && return backend.ranks(v, codes)
+        backend !== nothing && return getfield(backend, :ranks)(v, codes)
     end
     rank_keys!(codes, v, eachindex(v), nothing, runs; pack_levels=T === String)
 end

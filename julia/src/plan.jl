@@ -347,12 +347,12 @@ Prefix any form with `julia_only=true` to execute the verbs in Julia without Rus
 When TidyPolars is not loaded, queries run on the Julia executor automatically.
 """
 macro dplyr(df, args...)
-    native = true
+    native = native_ready()
     if Meta.isexpr(df, :(=), 2) && first(df.args) === :julia_only
         flag = last(df.args)
         flag isa Bool || throw(ArgumentError("julia_only must be true or false"))
         isempty(args) && throw(ArgumentError("expected a query after julia_only"))
-        native = !flag
+        native = native && !flag
         length(args) == 2 && return expand_query(args[1], args[2]; native)
         df, args = only(args), ()
     end
@@ -374,8 +374,7 @@ macro dplyr(df, args...)
     expand_query(df, block; native)
 end
 
-function expand_query(df, block; native=true)
-    native = native && native_ready()
+function expand_query(df, block; native)
     calls = query_calls(block)
     isempty(calls) && throw(ArgumentError("expected a table verb"))
     if any(c -> is_call(c, :summarize), calls)

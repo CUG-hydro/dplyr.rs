@@ -51,7 +51,8 @@ jobs:
       - if: runner.os == 'Linux'
         uses: julia-actions/julia-processcoverage@v1
         with:
-          directories: julia/src, TidyPolars/src
+          # 该 action 仅按逗号切分，不裁剪空白。
+          directories: julia/src,TidyPolars/src
       - name: Upload Rust coverage
         if: runner.os == 'Linux'
         uses: codecov/codecov-action@v7

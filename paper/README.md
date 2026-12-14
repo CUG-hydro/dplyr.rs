@@ -108,7 +108,7 @@ python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.l
 cp "$out/queries.csv" paper/data/queries.csv
 ```
 
-在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R --paper`，从 `paper/data/queries.csv` 重绘图 4。该快照由[单动词日志](results/figure4-verbs.log)和[工作流日志](results/figure4-workflows.log)生成，正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新；省略 `--paper` 时仍从 `bench/README.md` 绘制四方历史对照。
+在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R --paper`，从 `paper/data/queries.csv` 重绘图 4。上述命令在临时目录生成原始日志，并转换为 `paper/data/queries.csv`；正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新；省略 `--paper` 时仍从 `bench/README.md` 绘制四方历史对照。
 
 ### 含独立 Rust 路径的扩展图
 

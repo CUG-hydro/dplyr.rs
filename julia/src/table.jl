@@ -96,7 +96,7 @@ function table_query(input, calls; native=true, post=true)
             end
             if !isnothing(summary)
                 keys = QuoteNode(Symbol[call.args[2:end]...])
-                fallback = across_expr(:(plain_table($table)), keys, :summarise, ordered_args(calls[i]))
+                fallback = across_expr(:(plain_table($table)), keys, :summarise, ordered_args(calls[i]); native)
                 guard = plan_bindings((calls[i],))
                 push!(body.args, :($table = $guard ? $summary : $fallback))
                 i += 1

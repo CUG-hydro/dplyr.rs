@@ -1,9 +1,13 @@
+import Statistics
+
 # Cache the planner and executor independently of query names or arity.
 @compile_workload begin
     precompile(findlast, (Function, Vector{Any}))
     # Cache keyword dispatch for the Julia-only planner, without any query.
     table_query(esc(:df), Any[]; native=false)
     table_query(:df, Any[]; native=false, post=false)
+    # Cache the syntax check for reusing groups, without expanding a query or calling a UDF.
+    reusable_groups(:(group_by(key)), Any[Expr(:kw, :out, :(f(x)))])
     macroexpand(@__MODULE__, :(@dplyr summarize(df; m = mean(a), s = sum(b, na_rm = true), n = n())))
     df = DataFrame(a=[1, 2], b=[3, 4])
     p = plan(:(summarise(m = mean(a), s = sum(b), n = n())))
@@ -83,7 +87,12 @@ end
 for T in (Bool, Int32, UInt32, Int, Float32, Float64, String), K in (T, Union{Missing,T})
     precompile(gather_column, (Vector{K}, Vector{Int}))
     precompile(gather_column, (Vector{K}, Colon))
+    precompile(bind_dense_column, (Type{K}, Vector{Int}, Vector{Union{Nothing,Vector}}))
     precompile(left_join_column, (Vector{K}, Vector{Int}))
+    for Key in (Int, String)
+        _, rows = left_join_rows(Key[], Key[], 1)
+        precompile(left_join_column, (Vector{K}, typeof(rows)))
+    end
 end
 precompile(row_mutation, (Symbol, Vector{Symbol}, Any, Module, Symbol))
 precompile(table_query, (Symbol, Vector{Any}))
@@ -101,9 +110,11 @@ end
         summarise(rows = n(), s = sum(x), m = mean(x, na_rm = true),
                   lo = minimum(x), hi = maximum(x, na_rm = false))
     end))
-    macroexpand(@__MODULE__, :(@dplyr df |>
-        group_by(k) |>
-        summarise(rows = n())))
+    # Compile the native planner without loading a backend or executing the plan.
+    expand_query(:df, :(begin
+        group_by(k)
+        summarise(rows = n())
+    end); native=true)
     # Cache the transform machinery; a caller's own kernel is still compiled on first use.
     obs = DataFrame(a=["j", "k"], b=["x", "y"], i=[1, 2], v=[1., 2.])
     # Compile the Julia-only table verbs on a tiny frame, never on user data or user functions.
@@ -144,11 +155,8 @@ end
     groups = groupby(obs, partition_keys(obs, groupcols, :id); sort=false)
     write_column!(obs, groups, Mutation(:v2, [:v], reverse, false), obs.v)
     write_column!(obs, groups, Mutation(:v3, [:v2], abs, true), obs.v2)
-    # Compile DataFrames' multi-column scalar adapter, not a caller's function.
-    delta = Mutation(:delta, [:v, :v2], (x, y) -> sum(x) - sum(y), false)
-    grouped = groupby(obs, groupcols; sort=true)
-    summarise_mutations(grouped, groupcols, Mutation[delta], false)
     # Cache DataFrames' two-result adapter for both numeric column types.
+    grouped = groupby(obs, groupcols; sort=true)
     combine(grouped, Pair[[:i] => PairedReduction(:sum) => [:s, :m],
                           [:v] => PairedReduction(:maximum) => [:hi, :lo]]; threads=false)
     # DataFrames specializes grouping on key types and scalar adapters on column storage.
@@ -214,9 +222,31 @@ end
     end
     df = DataFrame(key=[1, 2], weight=floats, units=ints)
     groups = groupby(df, :key; sort=false)
-    for col in (ints, floats), op in (minimum, maximum, sum, prod, statistics_mean, length)
-        group_scalars(op, col, groups)
-    end
     @dplyr df mutate(amount=abs2(weight / units))
     @dplyr groups mutate(norm=abs2(weight + prod(units)))
+end
+
+# Grouped expressions and DataFrames callbacks receive different kinds of column views.
+@compile_workload begin
+    types = (Int32, Int64, Float32, Float64)
+    kernels = (minimum, maximum, sum, prod, statistics_mean, length)
+    keys = [1, 2, 1, 2]
+    for T in types
+        col = T[1, 2, 3, 4]
+        groups = groupby(DataFrame(k=keys, x=col), :k; sort=false)
+        for f in kernels
+            group_scalars(f, col, groups)
+        end
+        for f in (kernels..., Statistics.var, Statistics.std, Statistics.median)
+            m = Mutation(:value, [:x], f, false)
+            summarise_mutations(groups, [:k], Mutation[m], false, false)
+        end
+    end
+
+    # Compile the two-column adapter once per storage pair, independently of the callback.
+    delta = Mutation(:delta, [:x, :y], (x, y) -> sum(x) - sum(y), false)
+    for T in types, S in types
+        df = DataFrame(k=keys, x=T[1, 2, 3, 4], y=S[4, 3, 2, 1])
+        summarise_mutations(groupby(df, :k), [:k], Mutation[delta], false, false)
+    end
 end

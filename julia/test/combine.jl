@@ -44,6 +44,7 @@ end
     lhs = DataFrame(key=labels, alias=labels; copycols=false)
     rhs = DataFrame(key=["a", "b"], value=[1, 2], note=[missing, "ok"])
     for (x, y) in ((lhs, rhs), (lhs[1:3, :], rhs), (lhs[1:0, :], rhs), (lhs, rhs[1:0, :]),
+                   (lhs, rhs[:, [:key, :value]]), (lhs, rhs[:, [:key]]),
                    (DataFrame(key=[2, 1]), DataFrame(key=[1], value=[true])))
         expected = leftjoin(x, y; on=:key, order=:left)
         @test isequal(TableAlgebra.unique_right_join(x, y, :key, :left_join), expected)
