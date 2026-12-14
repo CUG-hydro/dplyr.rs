@@ -4,6 +4,15 @@ on:
   workflow_dispatch:
   push:
     tags: ['julia-v*']
+    # Tags can restore main's caches, but not another tag's. Paths only filter branch pushes.
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - crates/*/Cargo.toml
+      - julia/native/Cargo.toml
+      - .cargo/config.toml
+      - rust-toolchain.toml
+      - .github/workflows/julia-release.yml
 
 permissions:
   contents: read
@@ -33,14 +42,17 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
+          key: julia-${{ matrix.platform }}
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --profile julia -p dplyr-jl
       - name: Check native symbols and package the library
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: |
           ${{ runner.os == 'Windows' && 'python' || 'python3' }} julia/deps/bundle.py
           tar -czf "$ARCHIVE" dplyr-jl
       - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           name: dplyr-jl-${{ matrix.platform }}
           path: ${{ env.ARCHIVE }}
