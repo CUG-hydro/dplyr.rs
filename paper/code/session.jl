@@ -3,7 +3,7 @@ using DataFrames
 if ARGS[1] == "tidier"
     using TidierData
 else
-    using TableAlgebra
+    using TableAlgebra, TidyPolars
     workload = joinpath(dirname(pathof(TableAlgebra)), "precompile.jl")
     @assert iszero(filesize(workload)) == (ARGS[1] == "no_workload")
 end

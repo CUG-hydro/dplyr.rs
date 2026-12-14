@@ -1,5 +1,5 @@
 # From the repository root: julia --project=bench paper/code/check_results.jl
-using Random, Test
+using Random, Test, TidyPolars
 include("stations.jl")
 
 @testset "Seven observations" begin

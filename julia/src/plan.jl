@@ -211,7 +211,7 @@ function post_query(table, calls, start; native=true)
         guard = :($guard && $(Expr(:isdefined, value)))
         push!(args, :(($idx, $value)))
     end
-    native && (guard = :(postptr[] != C_NULL && $guard))
+    native && (guard = :(native_ready() && post_ready() && $guard))
     run = :(run_bound_post($table, $(QuoteNode(p)), $native, $(args...)))
     step = :(let result = $guard ? $run : nothing
                  result === nothing ? $fallback : result
@@ -304,7 +304,9 @@ function mutate_query(df, calls, last_mutate)
             throw(ArgumentError("expected filter, group_by or mutate; got $call"))
         end
     end
-    df
+    # Native mutation keeps the grouping built by this query, like the Julia executor.
+    last_mutate == length(calls) && !isempty(keys) || return df
+    :(regroup($df, $(QuoteNode(keys)), true))
 end
 
 function needs_table_transform(verb, args)
@@ -342,6 +344,7 @@ end
 
 Apply dplyr table verbs to a DataFrame or a GroupedDataFrame.
 Prefix any form with `julia_only=true` to execute the verbs in Julia without Rust.
+When TidyPolars is not loaded, queries run on the Julia executor automatically.
 """
 macro dplyr(df, args...)
     native = true
@@ -372,6 +375,7 @@ macro dplyr(df, args...)
 end
 
 function expand_query(df, block; native=true)
+    native = native && native_ready()
     calls = query_calls(block)
     isempty(calls) && throw(ArgumentError("expected a table verb"))
     if any(c -> is_call(c, :summarize), calls)

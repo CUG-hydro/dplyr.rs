@@ -3,7 +3,7 @@ using Pkg.Artifacts: bind_artifact!
 using SHA: sha256
 using Tar
 
-length(ARGS) == 2 || error("Usage: julia julia/deps/artifacts.jl TAG DIST")
+length(ARGS) == 2 || error("Usage: julia TidyPolars/deps/artifacts.jl TAG DIST")
 tag, dist = ARGS
 base = "https://github.com/CUG-hydro/dplyr.rs/releases/download/$tag"
 manifest = tempname(dist)

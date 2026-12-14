@@ -131,17 +131,17 @@ typst compile paper/Paper.typ paper/Paper.pdf
 
 ## 预编译与查询计时（图 2）
 
-使用 `julia/` 的环境和本地原生库。先安装依赖，再在空闲机器上依次运行：
+使用 `bench/` 项目（含 TableAlgebra.jl 与 TidyPolars.jl）和本地原生库。先安装依赖，再在空闲机器上依次运行：
 
 ```sh
 out=$(mktemp -d)
 export POLARS_MAX_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 JULIA_IMAGE_THREADS=1
-julia --startup-file=no --project=julia --threads=1 paper/code/query_cost.jl --backends > "$out/query_backends.csv"
+julia --startup-file=no --project=bench --threads=1 paper/code/query_cost.jl --backends > "$out/query_backends.csv"
 python3 -B paper/code/compile_cost.py > "$out/cache.csv"
 python3 -B paper/code/compile_cost.py --stages > "$out/expansion_ab.csv"
-julia --startup-file=no --project=julia --threads=1 paper/code/query_cost.jl > "$out/query_cost.csv"
+julia --startup-file=no --project=bench --threads=1 paper/code/query_cost.jl > "$out/query_cost.csv"
 # 单独跟踪第三条组合在单步运行后仍需编译的方法；追踪不参与计时。
-POLARS_MAX_THREADS=1 julia --startup-file=no --project=julia --threads=1 paper/code/query_cost.jl peaks trace
+POLARS_MAX_THREADS=1 julia --startup-file=no --project=bench --threads=1 paper/code/query_cost.jl peaks trace
 ```
 
 - [图 2](figure-2.png) 使用 [query_backends.csv](results/query_backends.csv)，与早期缓存、宏展开及预热诊断分开。使用新增 `dense_groups.jl` 的同一份源码、同一张 10 万行整数表。6 个单步、3 条组合，每条各测 7 对独立进程，共 126 次。奇数轮先默认、偶数轮先纯 Julia，逐轮轮换查询顺序。`default` 允许调用 Rust，但不一定调用；`pure` 在进程启动前清空 `DPLYR_JL_LIBRARY` 并使用 `@dplyr julia_only=true`。计时后核对结果与动态库加载状态。首次从 `Meta.parse` 到 `Core.eval` 返回结果，含 `@timed` 的 `compile_time`；先在每个进程内算编译占比，三列分别取中位数。这里每个进程只计一条查询，不等同于连续提交 48 条。
@@ -158,6 +158,7 @@ out=$(mktemp -d)
 julia --startup-file=no --project="$out" -e '
     using Pkg
     Pkg.develop(path=abspath("julia"))
+    Pkg.develop(path=abspath("TidyPolars"))
     Pkg.add([PackageSpec(name="DataFrames", version="1.8.3"),
              PackageSpec(name="TidierData", version="0.17.2"),
              PackageSpec(name="DataFramesMeta", version="0.15.7")])
@@ -184,7 +185,7 @@ python3 -B paper/code/startup.py "$out" scale > "$out/scaling.csv"
 
 ```sh
 R --vanilla -e 'source("paper/code/queries_48.R"); print(q01_site)'
-julia --startup-file=no --project=julia -i paper/code/queries_48.jl
+julia --startup-file=no --project=bench -i paper/code/queries_48.jl
 ```
 
 复测沿用上面的 Julia 环境 `$out`，另需 R dplyr 1.2.1（若装在非默认库，先设置 `R_LIBS`）。四包测试均由 Julia 在临时目录导出整数输入、参考结果和每轮顺序，R 在计时前读表；示例中的压缩文件是同一份输入的副本。最后一项在两份临时 `julia` 项目中运行，不合并两次实验的绝对时间。
@@ -234,7 +235,7 @@ python3 -B paper/code/rust.py "$target_dir/julia/examples/station_peaks" > "$out
 
 - `check_results.jl` 先核验七条观测的达标比例，再用 5 和 990 两个值检验函数绑定：内置 `maximum` 返回 990，同名局部极差函数返回 985。随后使用固定种子 7081 生成数据，调用 `check_results.R`。100 个输入分别验证达标率、分组汇总、并列峰值与重复键左连接。对照按数值和缺失位置核查，不要求 Julia 与 R 的底层类型一致。
 - `session.py` 固定种子 7361。运行四步查询时，每轮轮换四种条件的启动次序。无显式预编译的对照使用临时副本，不改动工作树。`rust.py` 复用同一数据生成器，测量第三步对应的独立 Rust 查询，不能与 Julia 首次执行直接比较。
-- 多键实验使用同一套 Julia 依赖和两个独立的 Rust 动态库。按 `julia/deps/compile.jl` 的方法构建，控制其他条件不变；对照和实验的 `julia/native/src/lib.rs` 分别取自 `558ddb2` 和 `f6db250`。将绝对路径赋给 `OLD_LIB`、`NEW_LIB`，再运行：
+- 多键实验使用同一套 Julia 依赖和两个独立的 Rust 动态库。按 `TidyPolars/deps/compile.jl` 的方法构建，控制其他条件不变；对照和实验的 `TidyPolars/native/src/lib.rs` 分别取自 `558ddb2` 和 `f6db250`。将绝对路径赋给 `OLD_LIB`、`NEW_LIB`，再运行：
 
 ```sh
 julia --startup-file=no --project=bench --threads=1 paper/code/packed_keys.jl \

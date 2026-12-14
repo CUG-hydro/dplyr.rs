@@ -145,7 +145,7 @@ result = @dplyr obs |>
   stage([合并为一段执行], [`group_by(site) |> summarise(avg=mean(Q))`], color: blue),
 )
 
-#small[源码入口（相对 `julia/`）：`src/plan.jl` 解析管道，`src/table.jl` 分段，`src/summary.jl` 选择执行路径，`src/TableAlgebra.jl` 调用 `native/src/lib.rs`。]
+#small[源码入口（相对 `julia/`）：`src/plan.jl` 解析管道，`src/table.jl` 分段，`src/summary.jl` 选择执行路径，`src/TableAlgebra.jl` 提供后端接口，可选包 TidyPolars 的 `native/src/lib.rs` 提供原生执行。]
 
 #pagebreak()
 = Julia 怎样汇总数据？

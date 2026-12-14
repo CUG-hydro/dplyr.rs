@@ -24,8 +24,6 @@ end
         @test isequal(sorted[codes], v)
     end
 
-    @test_throws DimensionMismatch TableAlgebra.native_string_ranks(keys, Int64[])
-    @test_throws MethodError TableAlgebra.native_string_ranks(keys, zeros(Int32, length(keys)))
     encoded = group_key(keys)
     expected = copy(keys)
     keys[1] = "changed"

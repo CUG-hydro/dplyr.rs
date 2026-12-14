@@ -29,7 +29,7 @@ if !isempty(ARGS)
     exit()
 end
 
-using Random, Statistics, TableAlgebra
+using Random, Statistics, TableAlgebra, TidyPolars
 
 function trial(name, query, df)
     result = query(df)

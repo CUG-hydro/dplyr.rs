@@ -6,6 +6,7 @@ if pure
 end
 if engine == "dplyr"
     using TableAlgebra, Libdl
+    pure || using TidyPolars
     @assert any(contains("libdplyr_jl"), dllist()) == !pure
 elseif engine == "meta"
     using DataFramesMeta

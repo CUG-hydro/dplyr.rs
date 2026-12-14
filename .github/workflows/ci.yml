@@ -47,10 +47,11 @@ jobs:
         run: |
           cargo +stable build -p dplyr-jl
           julia --startup-file=no --project=julia -e 'using Pkg; Pkg.test(coverage=true)'
+          julia --startup-file=no --project=TidyPolars -e 'using Pkg; Pkg.develop(path="julia"); Pkg.test(coverage=true)'
       - if: runner.os == 'Linux'
         uses: julia-actions/julia-processcoverage@v1
         with:
-          directories: julia/src
+          directories: julia/src, TidyPolars/src
       - name: Upload Rust coverage
         if: runner.os == 'Linux'
         uses: codecov/codecov-action@v7

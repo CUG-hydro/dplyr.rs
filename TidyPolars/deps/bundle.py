@@ -27,6 +27,7 @@ for symbol in ("dplyr_run", "dplyr_rank_strings", "dplyr_free_error"):
 
 for file in ("Project.toml", "Artifacts.toml", "README.md"):
     shutil.copy2(package / file, bundle)
-for directory in ("src", "examples", "test"):
-    shutil.copytree(package / directory, bundle / directory)
+shutil.copytree(package / "src", bundle / "src")
+for file in ("compile.jl", "artifacts.jl"):
+    shutil.copy2(package / "deps" / file, bundle / "deps" / file)
 shutil.copy2(root / "LICENSE.md", bundle)

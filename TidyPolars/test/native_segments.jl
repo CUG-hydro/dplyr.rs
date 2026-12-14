@@ -1,13 +1,13 @@
 module NativeSegmentTests
 
-using Test, DataFrames, Dates, TableAlgebra
+using Test, DataFrames, Dates, TableAlgebra, TidyPolars
 
 # Count actual ABI crossings, not syntax matches in a macro expansion.
 const native = Ref{Ptr{Cvoid}}(C_NULL)
 const segments = Vector{UInt32}[]
 function counted(inputs, width, rows, steps, count, ctx, emit)::Ptr{Cchar}
     push!(segments, [unsafe_load(steps, i).op for i in 1:Int(count)])
-    ccall(native[], Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}),
+    ccall(native[], Ptr{Cchar}, (Ptr{TidyPolars.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}),
           inputs, width, rows, steps, count, ctx, emit)
 end
 
@@ -19,11 +19,11 @@ end
         filter(total > !!level) |> arrange(desc(total))
     from_key(d, level) = @dplyr d |> group_by(k) |> summarise(rows=n()) |>
         filter(k >= !!level) |> arrange(k)
-    native[] = TableAlgebra.postptr[]
-    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
+    native[] = TidyPolars.postptr[]
+    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TidyPolars.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
     try
         for entry in (native[] == C_NULL ? (C_NULL,) : (C_NULL, countedptr))
-            TableAlgebra.postptr[] = entry
+            TidyPolars.postptr[] = entry
             fused = entry != C_NULL
             empty!(segments)
             @test query(df) == DataFrame(k=[2, 1, 3], total=[12, 3, 2])
@@ -188,19 +188,19 @@ end
             @test seen == [12., 3.] && length(segments) == Int(fused)
         end
     finally
-        TableAlgebra.postptr[] = native[]
+        TidyPolars.postptr[] = native[]
     end
 end
 
 @testset "julia_only is local to one query" begin
     df = DataFrame(k=[2, 1, 2], x=[2^53, 3, 1])
     limit = 3
-    run, post = TableAlgebra.runptr[], TableAlgebra.postptr[]
+    run, post = TidyPolars.runptr[], TidyPolars.postptr[]
     native[] = run
-    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TableAlgebra.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
+    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{TidyPolars.Input}, Csize_t, Csize_t, Ptr{TableAlgebra.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
     empty!(segments)
     try
-        TableAlgebra.runptr[] = TableAlgebra.postptr[] = countedptr
+        TidyPolars.runptr[] = TidyPolars.postptr[] = countedptr
         out = @dplyr julia_only=true df |> group_by(k) |> summarise(total=sum(x)) |>
             filter(total > !!limit) |> arrange(desc(total))
         @test out == DataFrame(k=[2], total=[2^53 + 1])
@@ -216,7 +216,7 @@ end
         @test (@dplyr julia_only=false df |> group_by(k) |> summarise(s=sum(x))).s == [3, 2^53 + 1]
         @test segments == [[12, 15]]
     finally
-        TableAlgebra.runptr[], TableAlgebra.postptr[] = run, post
+        TidyPolars.runptr[], TidyPolars.postptr[] = run, post
     end
     @test_throws ArgumentError macroexpand(@__MODULE__, :(@dplyr julia_only=1 df summarise(s=sum(x))))
 end

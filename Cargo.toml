@@ -40,5 +40,5 @@ name = "station_peaks"
 path = "paper/code/station_peaks.rs"
 
 [workspace]
-members = ["crates/macros", "crates/runner", "julia/native"]
+members = ["crates/macros", "crates/runner", "TidyPolars/native"]
 resolver = "2"

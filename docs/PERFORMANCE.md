@@ -22,8 +22,8 @@ Julia 通常在第一次遇到某组参数类型时编译函数。`@dplyr` 把�
 
 ## 稳定执行：只传用到的列，只取回汇总结果
 
-1. **只读两列。** 即使原表有 100 列，这条查询也只需要 `Q` 和 `site`。示例中的 `Float64` 和 `Int64` 向量可由 [Rust 直接读取原内存](../julia/native/src/lib.rs#L30)。允许缺失值的数值列则要另备数值和缺失标记。
-2. **一次提交。** Julia 用[一次 `ccall`](../julia/src/dplyr.jl#L312) 提交整张清单。[Rust 将筛选、分组和汇总交给 Polars](../julia/native/src/lib.rs#L82)，最后才调用 `collect()`，无需在 Julia 里为每一步构造一张表。
+1. **只读两列。** 即使原表有 100 列，这条查询也只需要 `Q` 和 `site`。示例中的 `Float64` 和 `Int64` 向量可由 [Rust 直接读取原内存](../TidyPolars/src/TidyPolars.jl#L30)。允许缺失值的数值列则要另备数值和缺失标记。
+2. **一次提交。** Julia 用[一次 `ccall`](../TidyPolars/src/TidyPolars.jl) 提交整张清单。[Rust 将筛选、分组和汇总交给 Polars](../TidyPolars/native/src/lib.rs#L82)，最后才调用 `collect()`，无需在 Julia 里为每一步构造一张表。
 3. **只带回两行。** 两个站点各返回一行。Julia 把结果复制到自己的数组后，用 `copycols=false` 构造 `DataFrame`，避免再复制一次。
 
 这条路径适用于能合并的内置操作。单步操作或自定义函数可[改走 Julia 路径](../julia/src/plan.jl#L358)，并非所有查询都要进入 Rust。

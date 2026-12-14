@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "2b80fb2deeaaaab42285ae746924e9c54f5b1ea1"
+project_hash = "cca716f899daa9e07c68e946c90b46a48cca7445"
 
 [[deps.AliasTables]]
 deps = ["PtrArrays", "Random"]
@@ -423,6 +423,12 @@ deps = ["Dates"]
 uuid = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 version = "1.0.3"
 
+[[deps.TableAlgebra]]
+deps = ["DataAPI", "DataFrames", "Dates", "PrecompileTools", "Statistics", "Tables"]
+path = "../julia"
+uuid = "59a14857-bdb0-47ff-aa35-ba98a829a82b"
+version = "0.1.2"
+
 [[deps.TableTraits]]
 deps = ["IteratorInterfaceExtensions"]
 git-tree-sha1 = "c06b2f539df1c6efa794486abfb6ed2022561a39"
@@ -449,6 +455,12 @@ registries = "General"
 uuid = "fe2206b3-d496-4ee9-a338-6a095c4ece80"
 version = "0.17.2"
 
+[[deps.TidyPolars]]
+deps = ["DataFrames", "Dates", "LazyArtifacts", "Libdl", "PrecompileTools", "TableAlgebra"]
+path = "../TidyPolars"
+uuid = "244e0758-7b7f-4ae5-ba1c-962236e036cd"
+version = "0.1.0"
+
 [[deps.UUIDs]]
 deps = ["Random", "SHA"]
 uuid = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
@@ -467,12 +479,6 @@ version = "1.3.2+0"
 deps = ["CompilerSupportLibraries_jll", "Libdl"]
 uuid = "3161d3a3-bdf6-5164-811a-617609db77b4"
 version = "1.5.7+1"
-
-[[deps.TableAlgebra]]
-deps = ["DataAPI", "DataFrames", "Dates", "LazyArtifacts", "Libdl", "PrecompileTools", "Statistics", "Tables"]
-path = "../julia"
-uuid = "59a14857-bdb0-47ff-aa35-ba98a829a82b"
-version = "0.1.1"
 
 [[deps.libblastrampoline_jll]]
 deps = ["Artifacts", "Libdl"]

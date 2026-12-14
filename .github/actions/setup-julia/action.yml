@@ -22,11 +22,11 @@ runs:
       if: github.ref == 'refs/heads/main'
       with:
         path: ${{ inputs.paths }}
-        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles('julia/Project.toml') }}
+        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles('julia/Project.toml', 'TidyPolars/Project.toml') }}
         restore-keys: ${{ steps.cache.outputs.prefix }}
     - uses: actions/cache/restore@v6
       if: github.ref != 'refs/heads/main'
       with:
         path: ${{ inputs.paths }}
-        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles('julia/Project.toml') }}
+        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles('julia/Project.toml', 'TidyPolars/Project.toml') }}
         restore-keys: ${{ steps.cache.outputs.prefix }}

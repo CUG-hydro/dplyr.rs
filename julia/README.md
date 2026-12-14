@@ -1,6 +1,6 @@
 # TableAlgebra.jl
 
-`@dplyr` 直接读写 DataFrames.jl 的表，不使用 CSV 或子进程。默认由 Julia 执行用户函数，符合条件的分组汇总交给 Rust。
+`@dplyr` 直接读写 DataFrames.jl 的表，不使用 CSV 或子进程。本包只用 Julia 执行；另外加载 [TidyPolars.jl](../TidyPolars/README.md) 后，符合条件的分组汇总交给 Rust 与 Polars，用户函数始终由 Julia 执行。
 
 ```julia
 using DataFrames, TableAlgebra
@@ -22,7 +22,7 @@ obs = DataFrame(site=["A", "B", "A"], Q=[20., 12., 30.])
 
 纯 Julia 路径不调用 Rust。无分组的 `Int64` 列汇总与默认路径共用整列计算程序。按单个稠密 `Int64` 键分组时，同一 `Int64` 列的 `sum`、`mean` 和 `n()` 共用一次分组累加。单独求 `minimum` 或 `maximum` 时也可同时返回 `n()`。Julia 用键值与最小键的差作下标，仅当键值跨度（最大值 − 最小值 + 1）不超过输入行数时才分配分组数组。不同列或无法共用累加结果的汇总可共用分组行号。两种路径都支持汇总前后筛选和排序。按定宽短字符串分组的 `across` 也可复用 Julia 键编码。其他情况（如稀疏整数键或可缺失数值列）仍可用 DataFrames.jl 逐步执行。浮点归约顺序可能不同。
 
-若连动态库也不希望加载，在 `using TableAlgebra` **之前**设置 `ENV["DPLYR_JL_LIBRARY"] = ""`，需要原生库的默认查询将报错。
+不加载 TidyPolars 时不会打开任何动态库，所有查询走 Julia 路径。TidyPolars 见[其说明](../TidyPolars/README.md)。
 
 **混合汇总。** 同时求极值、分位数和行数时，Julia 复用同一份分组。下例中 `minimum` 和 `maximum` 一起扫描组内流量，`quantile` 单独取值，`n()` 直接读取组长。
 
@@ -155,9 +155,15 @@ using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="juli
 using TableAlgebra
 ```
 
-首次加载时，Julia 根据本机架构自动下载、校验并缓存配套的动态库，无需安装 Rust 或 R。包尚未注册到 General；若运行示例，请另行执行 `Pkg.add("DataFrames")`。
+不需要原生库。可选加速包 TidyPolars 单独安装：
 
-| 系统 | 预编译库（v0.1.2，ABI 3） |
+```julia
+using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="TidyPolars")
+```
+
+首次加载 TidyPolars 时，Julia 根据本机架构自动下载、校验并缓存配套的动态库，无需安装 Rust 或 R。两个包均未注册到 General；若运行示例，请另行执行 `Pkg.add("DataFrames")`。
+
+| 系统 | 预编译库（ABI 3） |
 |---|---|
 | Windows | x86_64 |
 | macOS | ARM64（Apple Silicon） |
@@ -170,11 +176,11 @@ using TableAlgebra
 安装 Rust 后，在仓库根目录运行：
 
 ```sh
-julia julia/deps/compile.jl
+julia TidyPolars/deps/compile.jl
 julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
 julia --project=julia julia/examples/analysis.jl
 ```
 
-`deps/compile.jl` 用 Cargo 构建本平台的动态库，仅需构建一次；已有动态库时可用 `DPLYR_JL_LIBRARY` 指定绝对路径，跳过构建。运行脚本时不调用 Cargo。包的测试入口为 `julia --project=julia -e 'using Pkg; Pkg.test()'`；参见[性能对照](../bench/README.md)。
+`TidyPolars/deps/compile.jl` 用 Cargo 构建本平台的动态库，仅需构建一次；已有动态库时可用 `DPLYR_JL_LIBRARY` 指定绝对路径，跳过构建。运行脚本时不调用 Cargo。两个包的测试入口分别为 `julia --project=julia -e 'using Pkg; Pkg.test()'` 与 `julia --project=TidyPolars -e 'using Pkg; Pkg.develop(path="julia"); Pkg.test()'`；参见[性能对照](../bench/README.md)。
 
-发布维护：`main` 和 PR 的 Linux CI 使用 Julia 最新稳定版运行完整测试。`julia-v*` 标签触发四个平台的编译、动态库入口检查和打包，仅在汇总阶段使用 Julia 标准库生成安装清单。发布完成后，将同一 Release 的 `Artifacts.toml` 更新到 `julia/Artifacts.toml` 并提交，后续通过 `Pkg` 安装的用户才会使用新库。新版动态库统一使用 `dplyr_` 前缀；若修改 ABI，须同步更新 Rust 返回的版本号、Julia 的 `ABI_VERSION` 和打包检查。
+发布维护：`main` 和 PR 的 Linux CI 使用 Julia 最新稳定版运行完整测试。`julia-v*` 标签触发四个平台的编译、动态库入口检查和打包，仅在汇总阶段使用 Julia 标准库生成安装清单。发布完成后，将同一 Release 的 `Artifacts.toml` 更新到 `TidyPolars/Artifacts.toml` 并提交，后续通过 `Pkg` 安装的用户才会使用新库。新版动态库统一使用 `dplyr_` 前缀；若修改 ABI，须同步更新 Rust 返回的版本号、Julia 的 `ABI_VERSION` 和打包检查。

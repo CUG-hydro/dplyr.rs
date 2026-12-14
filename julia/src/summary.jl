@@ -201,11 +201,14 @@ end
 
 # A Julia-only miss returns to the verb fallback, never to Rust.
 function run_plan(df::AbstractDataFrame, inputs, steps, outputs; native=true)
+    native = native && native_ready()
     if !native || all(s -> 13 <= s.op <= 17, steps)
         out = run_julia(df, inputs, steps, outputs)
         (!native || !isnothing(out)) && return out
     end
-    run_native(df, inputs, steps, outputs)
+    backend = BACKEND[]
+    backend === nothing && error("native execution disabled; load TidyPolars or use @dplyr julia_only=true")
+    backend.run(df, inputs, steps, outputs)
 end
 
 function run_julia(df, inputs, steps, outputs)

@@ -9,7 +9,7 @@ on:
     paths:
       - Cargo.toml
       - crates/*/Cargo.toml
-      - julia/native/Cargo.toml
+      - TidyPolars/native/Cargo.toml
       - .cargo/config.toml
       - rust-toolchain.toml
       - .github/workflows/julia-release.yml
@@ -49,7 +49,7 @@ jobs:
       - name: Check native symbols and package the library
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: |
-          ${{ runner.os == 'Windows' && 'python' || 'python3' }} julia/deps/bundle.py
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }} TidyPolars/deps/bundle.py
           tar -czf "$ARCHIVE" dplyr-jl
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -77,5 +77,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          julia --startup-file=no julia/deps/artifacts.jl "$TAG" dist
+          julia --startup-file=no TidyPolars/deps/artifacts.jl "$TAG" dist
           gh release create "$TAG" dist/dplyr-jl-*.tar.gz dist/Artifacts.toml --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"

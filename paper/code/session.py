@@ -48,6 +48,10 @@ def without_workload(tmp):
     shutil.copytree(ROOT / "julia/src", package / "src")
     shutil.copy(ROOT / "julia/Project.toml", package)
     (package / "src/precompile.jl").write_text("")
+    native = tmp / "TidyPolars"
+    shutil.copytree(ROOT / "TidyPolars/src", native / "src")
+    for name in ("Project.toml", "Artifacts.toml"):
+        shutil.copy(ROOT / "TidyPolars" / name, native)
     return project
 
 
@@ -75,7 +79,7 @@ def run(engine, tmp, control, expected, env):
 
 
 def main(tmp):
-    library, = (ROOT / "julia/deps").glob("libdplyr_jl.*")
+    library, = (ROOT / "TidyPolars/deps").glob("libdplyr_jl.*")
     env = dict(
         os.environ, POLARS_MAX_THREADS="1", OPENBLAS_NUM_THREADS="1",
         OMP_NUM_THREADS="1", JULIA_NUM_THREADS="1", DPLYR_JL_LIBRARY=str(library),

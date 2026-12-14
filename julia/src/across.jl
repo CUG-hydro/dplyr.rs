@@ -105,8 +105,7 @@ function grouped_reductions(df, keys, mutations, outputs, native)
     # Dense packed keys need neither a temporary table nor a second grouping pass.
     partition = dense_partition(packed_codes(df, keys))
     isnothing(partition) || return grouped_summary(df, inputs, steps, names, keys, partition)
-    # Package precompilation exercises the planner without opening the library.
-    native && runptr[] == C_NULL && return nothing
+    native && !native_ready() && return nothing
     run_plan(df, inputs, steps, names; native)
 end
 

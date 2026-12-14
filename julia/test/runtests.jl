@@ -22,7 +22,7 @@ mean_ref(x) = sum(x) / length(x)
     end
 end
 
-@testset "DataFrame → Rust → DataFrame" begin
+@testset "DataFrame query round trip" begin
     df = DataFrame(site=["B", "A", "A", "B", "A", "C"], Q=[20., 16., 30., 19., NaN, 15.], unused=fill(:unused, 6))
     got = @dplyr df begin
         filter(Q > 15)
@@ -72,9 +72,6 @@ end
     @test only((@dplyr df summarise(m = mean(Q, na_rm = true))).m) == 20.
     @test_throws ArgumentError (@dplyr df summarise(bad = sum(site)))
     @test_throws ArgumentError TableAlgebra.plan(:(summarise(x = median(Q))))
-    roots = Any[]
-    input, _ = TableAlgebra.prepare(df.Q, false, roots)
-    @test only(roots) === df.Q && input.data == pointer(df.Q)
     @test TableAlgebra.plan(:(summarise(x = sum(Q))))[1] == [:Q]
 end
 
@@ -87,7 +84,8 @@ end
         group_by(k)
         mutate(k = zero.(k), delta = center(x), s = score.(delta, x))
     end
-    @test got == DataFrame(k=[0, 0, 0], x=df.x, tag=df.tag, delta=[0, 0, 4], s=[9, 8, 29])
+    @test groupcols(got) == [:k] &&
+        parent(got) == DataFrame(k=[0, 0, 0], x=df.x, tag=df.tag, delta=[0, 0, 4], s=[9, 8, 29])
     @test df.k == [2, 1, 2] && !hasproperty(df, :s)
     res = @dplyr df begin
         filter(x > 3)
@@ -226,47 +224,7 @@ end
         short.k[end] = last_key
         @test isequal(grouped(short), combine(groupby(short, [:k, :j]; sort=true), nrow => :rows))
     end
-    roots = Any[]
-    input, levels = TableAlgebra.prepare(df.k, true, roots)
-    @test only(roots) === df.k.codes && input.data == pointer(df.k.codes)
-    @test levels === df.k.levels
     @test_throws ArgumentError (@dplyr df summarise(total = sum(k)))
-end
-
-@testset "encode only candidate string keys" begin
-    df = DataFrame(x=zeros(5000), k=fill!(Vector{Union{String,Missing}}(undef, 5000), "unused"),
-                   j=fill("unused", 5000))
-    df.x[1:6] = [NaN, -Inf, 15.0, nextfloat(15.0), Inf, 80.0]
-    df.k[4:6] = ["界", missing, "a"]
-    df.j[4:6] = ["b", "a", "a"]
-    code = quote
-        filter(x > 15)
-        group_by(k, j)
-        summarise(rows = n())
-    end
-    names, steps, _ = TableAlgebra.plan(code)
-    @test TableAlgebra.key_candidates(df, names, steps) == [4, 5, 6]
-    grouped(d) = @dplyr d begin
-        filter(x > 15)
-        filter(x < 100.0)
-        group_by(k, j)
-        summarise(rows = n())
-    end
-    encoded = DataFrame(x=df.x, k=group_key(df.k), j=group_key(df.j); copycols=false)
-    @test isequal(grouped(df), grouped(encoded))
-    @test isequal(grouped(df).k, ["a", "界"])
-    @test isnothing(TableAlgebra.key_candidates(encoded, names, steps))
-    empty = @dplyr df begin
-        filter(x > 15.5)
-        filter(x < 0)
-        group_by(k, j)
-        summarise(rows = n())
-    end
-    @test isempty(empty)
-    df.x .= 15.0
-    @test isempty(grouped(df))
-    df.x .= 80.0
-    @test isnothing(TableAlgebra.key_candidates(df, names, steps))
 end
 
 @testset "numeric reduction contracts" begin
@@ -292,7 +250,6 @@ end
 include("sparse_string_keys.jl")
 include("count.jl")
 include("summary.jl")
-include("native_segments.jl")
 include("select.jl")
 include("across.jl")
 include("table.jl")

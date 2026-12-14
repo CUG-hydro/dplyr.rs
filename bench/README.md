@@ -348,17 +348,19 @@ out=$(mktemp -d); echo "基准输出：$out"
 # Rscript --vanilla -e 'options(repos=c(CRAN="https://cloud.r-project.org")); install.packages(c("remotes","ggplot2","scales","xml2","svglite")); remotes::install_version("dplyr", "1.2.1", upgrade="never")'
 Rscript --vanilla -e 'for (p in c("dplyr","ggplot2","scales","xml2","svglite")) print(packageVersion(p)); stopifnot(packageVersion("dplyr") == "1.2.1")'
 unset DPLYR_JL_LIBRARY  # 避免误用其他检出的原生库
-julia julia/deps/compile.jl
+julia TidyPolars/deps/compile.jl
 # 单独解析本地包的依赖，不改 bench/Manifest.toml。
 export DPLYR_BENCH_PROJECT="$out/project"
 export VECLIB_MAXIMUM_THREADS=1 JULIA_IMAGE_THREADS=1
 julia --startup-file=no --project="$DPLYR_BENCH_PROJECT" -e '
     using Pkg
     Pkg.develop(path="julia")
+    Pkg.develop(path="TidyPolars")
     Pkg.add([PackageSpec(name="DataFrames", version="1.8.3"),
              PackageSpec(name="TidierData", version="0.17.2")])
-    using TableAlgebra
-    @assert realpath(pathof(TableAlgebra)) == realpath("julia/src/TableAlgebra.jl")'
+    using TableAlgebra, TidyPolars
+    @assert realpath(pathof(TableAlgebra)) == realpath("julia/src/TableAlgebra.jl")
+    @assert realpath(pathof(TidyPolars)) == realpath("TidyPolars/src/TidyPolars.jl")'
 { git rev-parse HEAD; git status --short; uname -sm; julia --version; Rscript --version; rustc --version; python3 --version; } > "$out/environment.txt" 2>&1
 ```
 
@@ -425,7 +427,7 @@ julia --project=bench/sysimage bench/sysimage/build.jl
 python3 bench/run.py --sysimage dist/dplyr-small.dylib
 ```
 
-日常脚本用 `julia -J dist/dplyr-small.dylib --project=julia analysis.jl`。镜像约 264 MiB，构建和预编译成本前移到部署阶段；更换 Julia 版本、包版本或 CPU 目标需重建。镜像用独立的字符串分组样例预热，不包含基准脚本或测试数据，也不替代 Rust 动态库。
+日常脚本用 `julia -J dist/dplyr-small.dylib --project=bench analysis.jl`。镜像约 264 MiB，构建和预编译成本前移到部署阶段；更换 Julia 版本、包版本或 CPU 目标需重建。镜像用独立的字符串分组样例预热，不包含基准脚本或测试数据，也不替代 Rust 动态库。
 
 - **首次运行**：每轮启动新进程，包含语言启动、加载包、脚本首次编译、读取输入及执行一次查询。依赖已安装，Julia 包已预编译；由于先做正确性对照，磁盘缓存通常已热，不代表下载安装后第一次打开镜像的耗时。各实现轮换测试顺序。
 - **表中的首次查询**：包已加载、输入表已建好，从解析查询代码到结果表构造完成，计入宏展开和首次 JIT；与[用户首次执行](../AGENTS.md#用户体验的性能口径)一致。历史的函数调用对照不计解析和宏展开。

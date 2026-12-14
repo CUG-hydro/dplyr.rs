@@ -18,7 +18,6 @@
         keys = DataFrame(k=[key])
         template = (inputs=[:k], steps=[Step(19)], outputs=[:k])
         data = bind_ranks(keys, template, Dict{Int,Any}(1 => key))
-        precompile(prepare, (typeof(data.k), Bool, Vector{Any}, Nothing))
         precompile(length, (typeof(data.k),))
     end
 end
@@ -91,16 +90,8 @@ precompile(table_query, (Symbol, Vector{Any}))
 precompile(table_query, (Expr, Vector{Any}))
 precompile(plain_table, (GroupedDataFrame{DataFrame},))
 precompile(mutate_query, (Symbol, Vector{Any}, Int))
-for run in (run_plan, run_julia, run_native)
+for run in (run_plan, run_julia)
     precompile(run, (DataFrame, Vector{Symbol}, Vector{Step}, Vector{Symbol}))
-end
-precompile(native_string_ranks, (Vector{String}, Vector{Int64}))
-# Compile the dynamically dispatched output copies without loading Rust or saving any pointers.
-for T in (Int64, Float64, UInt32)
-    precompile(unpack, (Type{T}, Ptr{Cvoid}, Csize_t, Ptr{UInt8}, Csize_t, Nothing))
-end
-for L in (Vector{String}, Vector{Union{Missing,String}}, Vector{Date}, Vector{DateTime}, Vector{Bool}, PackedKeys)
-    precompile(unpack, (Type{Int64}, Ptr{Cvoid}, Csize_t, Ptr{UInt8}, Csize_t, L))
 end
 @compile_workload begin
     macroexpand(@__MODULE__, :(@dplyr df begin
@@ -179,19 +170,12 @@ end
     # Exercise the result schema without calling Rust during package precompilation.
     DataFrame(AbstractVector[Int64[1], Float64[2], UInt32[1]], [:key, :value, :rows]; copycols=false)
     for T in (Int64, Float64, String)
-        value = T === String ? "a" : one(T)
-        v = [value]
-        prepare(v, true, Any[], nothing)
-        prepare(Union{Missing,T}[value, missing], true, Any[], nothing)
-        arrange_values(v)
+        arrange_values(T === String ? ["a"] : [one(T)])
     end
     for v in (["b", "a"], [missing, "a"])
-        prepare(v, true, Any[])
-        prepare(v, true, Any[], [2])
         df = DataFrame(site=v; copycols=false)
         groupby(df, [:site])
         df[!, :site] = group_key(df[!, :site])
-        prepare(df[!, :site], true, Any[])
     end
 end
 

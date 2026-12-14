@@ -11,17 +11,19 @@
 
 ## Julia：与 TidierData.jl 对照
 
-`dplyr.jl` 以 R dplyr 为语义基准，保留 Julia 的 `@dplyr` 语法。TidierData 用于功能与性能对照，不是接口兼容目标。
+`TableAlgebra.jl`（旧名 dplyr.jl）以 R dplyr 为语义基准，保留 Julia 的 `@dplyr` 语法。TidierData 用于功能与性能对照，不是接口兼容目标。
 
 [安装 dplyr.jl](julia/README.md#安装)（Julia 1.10 及以上）：
 
 ```julia
 using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia")
+# 可选：原生加速包
+using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="TidyPolars")
 ```
 
 - **已实现**：TidierData v0.17.2 的 44 个表动词均可在 `@dplyr` 中调用，涵盖筛选、分组汇总、连接、宽长转换、嵌套和缺测处理。
 - **查询写法**：单步把表放在第一个参数，如 `@dplyr summarise(df, avg=mean(Q); by=site)`；多步用 `|>` 串联。`by` 对应 R 的 `.by`，分组只在当前操作内生效。
-- **执行方式**：默认路径可调用 Rust。加上 `julia_only=true` 即可让当前查询全程在 Julia 执行，例如 `@dplyr julia_only=true df |> group_by(site) |> summarise(peak=maximum(Q))`。
+- **执行方式**：主包只用 Julia 执行；加载 [TidyPolars.jl](TidyPolars/README.md) 后默认路径可调用 Rust。加上 `julia_only=true` 即可让当前查询全程在 Julia 执行，例如 `@dplyr julia_only=true df |> group_by(site) |> summarise(peak=maximum(Q))`。
 - **待对齐 R dplyr**：单次 `across` 应用多个函数，以及连接的默认重名后缀。参见[逐项清单](julia/README.md#与-tidierdatajl-对照)。
 - **性能**：论文基准比较 R dplyr、DataFramesMeta.jl、TidierData.jl、dplyr.jl 默认及纯 Julia 五种执行方式，覆盖 10 万行上的 11 项单动词与 5 项工作流。首次与稳定耗时分别报告，见[实测数据](paper/data/queries.csv)和[复现步骤](paper/README.md#文件与统计口径)。
 

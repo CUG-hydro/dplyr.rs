@@ -16,7 +16,9 @@ using Statistics: quantile
         got = @dplyr df summarise(rows = n(), total = sum(x), average = mean(x),
             low = minimum(x), high = maximum(x), clean = sum(x, na_rm = true),
             avg = mean(x, na_rm = true), lo = minimum(x, na_rm = true), hi = maximum(x, na_rm = true))
-        ref = TableAlgebra.run_native(df, plan...)
+        ref = @dplyr julia_only=true df summarise(rows = n(), total = sum(x), average = mean(x),
+            low = minimum(x), high = maximum(x), clean = sum(x, na_rm = true),
+            avg = mean(x, na_rm = true), lo = minimum(x, na_rm = true), hi = maximum(x, na_rm = true))
         @test isequal(got, ref)
         @test map(eltype, eachcol(got)) == map(eltype, eachcol(ref))
     end
@@ -34,11 +36,10 @@ using Statistics: quantile
 
     # The same plan runs after a schema change, on strided views, and after mutation.
     sub = view(df, 1:2:3, :)
-    ref = TableAlgebra.run_native(sub, TableAlgebra.plan(:(summarise(total = sum(volume))))...)
+    ref = @dplyr julia_only=true sub |> summarise(total = sum(volume))
     @test isequal((@dplyr sub |> summarise(total = sum(volume))), ref)
     @test isequal((@dplyr sub |> select(volume) |> summarise(total = sum(volume))), ref)
     @test isequal((@dplyr sub |> mutate(v = identity(volume)) |> summarise(total = sum(v))), ref)
-    @test_throws ArgumentError (@dplyr DataFrame(x=Int32[1]) summarize(total = sum(x)))
     @test_throws ArgumentError (@dplyr df summarize(total = sum(absent)))
 end
 
@@ -318,7 +319,6 @@ end
     has_ref(x, ref) = x === ref
     has_ref(x::Expr, ref) = any(a -> has_ref(a, ref), x.args)
     @test has_ref(expanded, GlobalRef(TableAlgebra, :run_plan))
-    @test !has_ref(expanded, GlobalRef(TableAlgebra, :group_table))
 
     # A Julia callback can appear on either side of the native summary.
     function with_callbacks(df, shift, visit)
