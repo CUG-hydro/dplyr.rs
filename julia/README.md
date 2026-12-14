@@ -148,16 +148,16 @@ obs[!, :site] = group_key(obs[!, :site])
 
 ## 安装
 
-当前源码要求 ABI 3。配套 Artifact 发布前，请按下文从源码编译。若使用已发布的 v0.1.1 动态库，请在 Julia 1.10 及以上版本安装与其匹配的源码：
+Julia 1.10 及以上，在 Julia REPL 中运行：
 
 ```julia
-using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia", rev="ed52e9cd0522")
+using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia")
 using TableAlgebra
 ```
 
 首次加载时，Julia 根据本机架构自动下载、校验并缓存配套的动态库，无需安装 Rust 或 R。包尚未注册到 General；若运行示例，请另行执行 `Pkg.add("DataFrames")`。
 
-| 系统 | 预编译库平台（v0.1.1 使用旧布局） |
+| 系统 | 预编译库（v0.1.2，ABI 3） |
 |---|---|
 | Windows | x86_64 |
 | macOS | ARM64（Apple Silicon） |

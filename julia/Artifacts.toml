@@ -1,38 +1,38 @@
 [[dplyr]]
 arch = "aarch64"
-git-tree-sha1 = "1563d83ef92e8e870b4d685106bf5beed451e2e3"
+git-tree-sha1 = "4624563b0b492be7adba3c96d3e47533546fa9ad"
 lazy = true
 libc = "glibc"
 os = "linux"
 
     [[dplyr.download]]
-    sha256 = "23aa7e2c9e5ffbdf63d2e7a4ca51753ca3b499ae131ab545ac7f174a585a57e8"
-    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.1/dplyr-jl-linux-aarch64.tar.gz"
+    sha256 = "3a45533bd4add268c39fc21a93030eb2b49b3d5c0922d6a8e06c212056f87017"
+    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.2/dplyr-jl-linux-aarch64.tar.gz"
 [[dplyr]]
 arch = "x86_64"
-git-tree-sha1 = "939e40e65d4cdc6ba5fa16e43ff2b3d7c353cb64"
+git-tree-sha1 = "8454a1058b3195ff388a1d825d09eea61af51971"
 lazy = true
 libc = "glibc"
 os = "linux"
 
     [[dplyr.download]]
-    sha256 = "2cc06a17231aa61e1e4486db5bb12646ce8e2a3d506885962710a71c59acafb2"
-    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.1/dplyr-jl-linux-x86_64.tar.gz"
+    sha256 = "244d12e5851e648e60e89bfdb3c5f6c1ace4f4163c1a359471d12f66f337a000"
+    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.2/dplyr-jl-linux-x86_64.tar.gz"
 [[dplyr]]
 arch = "aarch64"
-git-tree-sha1 = "154ebaf431c7d4b04b4b70bb9c3a3aa2fc13997d"
+git-tree-sha1 = "1a5cb8a5f5bb9c4e5d1e3cd48427ad236f2ac0b6"
 lazy = true
 os = "macos"
 
     [[dplyr.download]]
-    sha256 = "6048ba9cbc32db956bce25d738bc39456613e11d712071ef4751891c5f41766f"
-    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.1/dplyr-jl-macos-aarch64.tar.gz"
+    sha256 = "12e8dc9a75308175d9efac48f6ba2cdc23a73f1ab8fd7c8cf10ba8fcceba7970"
+    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.2/dplyr-jl-macos-aarch64.tar.gz"
 [[dplyr]]
 arch = "x86_64"
-git-tree-sha1 = "f30168aea0d4dd549674853c611f96b9801f5c9f"
+git-tree-sha1 = "c35eec2f911c530b2d9edc7806d3e7a63a43f5bc"
 lazy = true
 os = "windows"
 
     [[dplyr.download]]
-    sha256 = "a926fc1ec56b259d3c3f3544c0849eb3a6ca72ba1df0b39102f029445fecfa5c"
-    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.1/dplyr-jl-windows-x86_64.tar.gz"
+    sha256 = "3b0ffe9da4672a22d3a0f71f0eaf092c6a118285700c2c58548b3385910c1afc"
+    url = "https://github.com/CUG-hydro/dplyr.rs/releases/download/julia-v0.1.2/dplyr-jl-windows-x86_64.tar.gz"
