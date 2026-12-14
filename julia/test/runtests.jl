@@ -2,6 +2,26 @@ using Test, DataFrames, TableAlgebra
 
 mean_ref(x) = sum(x) / length(x)
 
+@testset "Step ABI and payload bits" begin
+    (; Step, step_int, step_float) = TableAlgebra
+    @test isbitstype(Step) && sizeof(Step) == 16
+    @test fieldtypes(Step) == (UInt32, UInt32, UInt64)
+    @test ntuple(i -> fieldoffset(Step, i), 3) == (0, 4, 8)
+    @test Step(13) === Step(13, 0, 0)
+    @test Step(12, 1) === Step(12, 1, 0)
+    @test step_int(Step(0, 0, Int32(-1))) === Int64(-1)
+    @test Step(14, 0, false).value === UInt64(0)
+    @test Step(14, 0, true).value === UInt64(1)
+    for value in (typemin(Int64), -1, typemax(Int64))
+        @test step_int(Step(0, 0, value)) === value
+    end
+    for value in (-0.0, -0.5, Inf, reinterpret(Float64, 0x7ff8000000000042))
+        step = Step(6, 0, value)
+        @test reinterpret(UInt64, step_float(step)) === reinterpret(UInt64, value)
+        @test Step(step.op, 1, step.value).value === step.value
+    end
+end
+
 @testset "DataFrame → Rust → DataFrame" begin
     df = DataFrame(site=["B", "A", "A", "B", "A", "C"], Q=[20., 16., 30., 19., NaN, 15.], unused=fill(:unused, 6))
     got = @dplyr df begin

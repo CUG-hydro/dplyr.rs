@@ -21,8 +21,17 @@ struct Input {
 struct Step {
     op: u32,
     column: u32,
-    integer: i64,
-    real: f64,
+    value: u64,
+}
+
+impl Step {
+    fn int(&self) -> i64 {
+        self.value.cast_signed()
+    }
+
+    fn float(&self) -> f64 {
+        f64::from_bits(self.value)
+    }
 }
 
 // Called on the originating Julia thread, after collect. Julia copies the result before returning.
@@ -95,7 +104,7 @@ fn query(mut data: DataFrame, steps: &[Step]) -> PolarsResult<DataFrame> {
         let expr: RExpr = match step.op {
             // Each comparison has an integer and a floating-point literal form.
             0..=11 => {
-                let rhs = if step.op < 6 { lit(step.integer) } else { lit(step.real) };
+                let rhs = if step.op < 6 { lit(step.int()) } else { lit(step.float()) };
                 frame = frame.filter(match step.op % 6 {
                     0 => x.gt(rhs),
                     1 => x.ge(rhs),
@@ -113,10 +122,10 @@ fn query(mut data: DataFrame, steps: &[Step]) -> PolarsResult<DataFrame> {
                 continue;
             }
             13 => dplyr::n(),
-            14 => dplyr::mean(x, step.integer != 0),
-            15 => integer::sum(&data, &name, step.integer != 0)?,
-            16 => dplyr::min(x, step.integer != 0),
-            17 => dplyr::max(x, step.integer != 0),
+            14 => dplyr::mean(x, step.value != 0),
+            15 => integer::sum(&data, &name, step.value != 0)?,
+            16 => dplyr::min(x, step.value != 0),
+            17 => dplyr::max(x, step.value != 0),
             _ => polars_bail!(ComputeError: "unknown query operation"),
         };
         summaries.push((format!("s{}", summaries.len()), expr));
@@ -182,28 +191,16 @@ fn emit_column(
     Ok(())
 }
 
-// Private entry points. The caller supplies aligned, live arrays and a non-throwing callback.
+// ABI 3 uses 16-byte steps and supports exact Int64 sums.
 #[no_mangle]
-unsafe extern "C" fn dj_run(
-    inputs: *const Input,
-    width: usize,
-    rows: usize,
-    steps: *const Step,
-    count: usize,
-    ctx: *mut c_void,
-    emit: Emit,
-) -> *mut c_char {
-    dj_run_v2(inputs, width, rows, steps, count, ctx, emit)
+extern "C" fn dplyr_abi_version() -> u32 {
+    3
 }
 
-// Older libraries silently convert integer sums to Float64.
+// The caller supplies aligned, live arrays and a non-throwing callback.
+// Post-summary steps index [group keys..., summaries...] rather than the input table.
 #[no_mangle]
-extern "C" fn dj_integer_sum() {}
-
-// Probe this symbol before sending post-summary steps. Their columns index
-// [group keys..., summaries...] rather than the input table.
-#[no_mangle]
-unsafe extern "C" fn dj_run_v2(
+unsafe extern "C" fn dplyr_run(
     inputs: *const Input,
     width: usize,
     rows: usize,
@@ -256,6 +253,6 @@ unsafe extern "C" fn dj_run_v2(
 }
 
 #[no_mangle]
-unsafe extern "C" fn dj_free_error(error: *mut c_char) {
+unsafe extern "C" fn dplyr_free_error(error: *mut c_char) {
     drop(CString::from_raw(error));
 }

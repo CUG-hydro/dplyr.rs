@@ -13,11 +13,7 @@
 
 `dplyr.jl` 以 R dplyr 为语义基准，保留 Julia 的 `@dplyr` 语法。TidierData 用于功能与性能对照，不是接口兼容目标。
 
-[安装 dplyr.jl](julia/README.md#安装)（Julia 1.10 及以上）：
-
-```julia
-using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia")
-```
+[安装 dplyr.jl](julia/README.md#安装)（Julia 1.10 及以上）。当前源码要求 ABI 3，配套动态库发布前请[从源码编译](julia/README.md#源码编译)。
 
 - **已实现**：TidierData v0.17.2 的 44 个表动词均可在 `@dplyr` 中调用，涵盖筛选、分组汇总、连接、宽长转换、嵌套和缺测处理。
 - **查询写法**：单步把表放在第一个参数，如 `@dplyr summarise(df, avg=mean(Q); by=site)`；多步用 `|>` 串联。`by` 对应 R 的 `.by`，分组只在当前操作内生效。

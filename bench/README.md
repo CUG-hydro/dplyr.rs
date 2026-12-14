@@ -390,13 +390,13 @@ for verb in mutate across select summarize rename arrange relocate count group_b
 done | tee "$out/verbs.log"
 ```
 
-**4. 与历史版本对照（可选）。** 下例取 `f3b7493`，不是上表的工作树快照；沿用当前驱动、锁定依赖和输入，仅替换 Julia 包源码。旧版本仅使用 `dj_run`、`dj_free_error`，其 ABI 未变，可共用第 1 步构建的库；旧代码不会调用新增的 `dj_rank_strings`。比较其他版本时须重新确认兼容性。物种查询在该旧版不支持，不计时。
+**4. 与历史版本对照（可选）。** 下例取 `ed52e9c`，不是上表的工作树快照；沿用当前驱动、Julia 依赖和输入。步骤布局已改变，历史源码必须与其原生库配套，不能复用第 1 步构建的库。
 
 ```bash
-ref="$out/reference"; mkdir -p "$ref/bench"
-git archive f3b7493 julia | tar -x -C "$ref"
+ref="$out/reference"; mkdir -p "$ref"
+git archive ed52e9c | tar -x -C "$ref"
 cp bench/{Project,Manifest}.toml "$ref/bench/"  # Manifest 以 ../julia 定位待测包
-cp julia/deps/libdplyr_jl.* "$ref/julia/deps/"
+julia "$ref/julia/deps/compile.jl"
 for case in hurricanes annual_peaks; do
   python3 bench/workflows.py --case "$case" --fixtures "$out/data" --reps 5 \
     --baseline-project "$ref/bench"

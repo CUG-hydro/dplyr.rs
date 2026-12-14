@@ -18,7 +18,11 @@ library = root / "target" / "julia" / name
 (bundle / "deps").mkdir(parents=True)
 path = shutil.copy2(library, bundle / "deps" / f"libdplyr_jl{library.suffix}")
 lib = ctypes.CDLL(str(path.resolve()))
-for symbol in ("dj_run", "dj_run_v2", "dj_rank_strings", "dj_integer_sum", "dj_free_error"):
+lib.dplyr_abi_version.restype = ctypes.c_uint32
+abi = lib.dplyr_abi_version()
+if abi != 3:
+    raise RuntimeError(f"Expected dplyr ABI 3, got {abi}")
+for symbol in ("dplyr_run", "dplyr_rank_strings", "dplyr_free_error"):
     getattr(lib, symbol)
 
 for file in ("Project.toml", "Artifacts.toml", "README.md"):

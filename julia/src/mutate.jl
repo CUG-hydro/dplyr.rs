@@ -105,7 +105,7 @@ function _mutate!(out, keys, mutations, summary)
         return grouped_summary!(out, keys, mutations, summary.compact)
     end
     mutate_columns!(out, keys, mutations)
-    isnothing(summary) ? out : _run(out, summary.full...)
+    isnothing(summary) ? out : run_plan(out, summary.full...)
 end
 
 function _before_mutate(df, op, col, value)

@@ -55,13 +55,13 @@ function plan(block)
     for (j, call) in enumerate(calls)
         if is_call(call, :filter) && !grouped && length(call.args) == 2
             k, x, value = filter_parts(call)
-            s = value isa Int64 ? Step(k-1, column(x), value, 0) : Step(k+5, column(x), 0, value)
+            s = Step(value isa Int64 ? k-1 : k+5, column(x), value)
             push!(steps, s)
         elseif is_call(call, :group_by) && !grouped && length(call.args) > 1
             grouped = true
             for x in call.args[2:end]
                 output(x)
-                push!(steps, Step(12, column(x), 0, 0))
+                push!(steps, Step(12, column(x)))
             end
         elseif j == length(calls) && length(call.args) > 1
             for arg in call.args[2:end]
@@ -69,7 +69,7 @@ function plan(block)
                 name, expr = arg.args
                 output(name)
                 if is_call(expr, :n) && length(expr.args) == 1
-                    push!(steps, Step(13, 0, 0, 0))
+                    push!(steps, Step(13))
                     continue
                 end
                 Meta.isexpr(expr, :call) && length(expr.args) in (2, 3) || throw(ArgumentError("unsupported summary: $expr"))
@@ -83,7 +83,7 @@ function plan(block)
                         throw(ArgumentError("expected na_rm = true or false"))
                     na_rm = opt.args[2]
                 end
-                push!(steps, Step(13+k, column(x), na_rm, 0))
+                push!(steps, Step(13+k, column(x), na_rm))
             end
         else
             throw(ArgumentError("expected filter → optional group_by → summarise; got $call"))
@@ -123,7 +123,7 @@ end
 
 function native_query(df, block)
     names, steps, outputs = plan(block)
-    :(_run($df, $(QuoteNode(names)), $(QuoteNode(steps)), $(QuoteNode(outputs))))
+    :(run_plan($df, $(QuoteNode(names)), $(QuoteNode(steps)), $(QuoteNode(outputs))))
 end
 
 # The caller truncates the plan at the last fully supported arrange.
@@ -135,7 +135,7 @@ function append_order!(p, args)
         name isa Symbol || return false
         col = findfirst(==(name), p.outputs)
         isnothing(col) && return false
-        push!(p.steps, Step(i == 1 ? 30 : 31, col-1, desc, 0))
+        push!(p.steps, Step(i == 1 ? 30 : 31, col-1, desc))
     end
     true
 end
@@ -147,7 +147,7 @@ function after_literal_filters(calls, i)
     i
 end
 
-post_filter(op, col, value) = value isa Int64 ? Step(op, col, value, 0) : Step(op + 6, col, 0, value)
+post_filter(op, col, value) = Step(value isa Int64 ? op : op + 6, col, value)
 
 # Extend the existing summary plan only through an arrange: a trailing
 # filter alone exposes a view of the *unfiltered* parent and cannot be elided.
@@ -212,8 +212,7 @@ function post_query(table, calls, start; native=true)
         push!(args, :(($idx, $value)))
     end
     native && (guard = :(postptr[] != C_NULL && $guard))
-    executor = native ? :run_bound_post : :run_julia_post
-    run = :($executor($table, $(QuoteNode(p)), $(args...)))
+    run = :(run_bound_post($table, $(QuoteNode(p)), $native, $(args...)))
     step = :(let result = $guard ? $run : nothing
                  result === nothing ? $fallback : result
              end)
@@ -315,7 +314,7 @@ end
 
 # Keep the fused Rust / UDF plan for a filter → group → mutate → summary pipeline.
 # Verbs that change the schema or expose a grouped table execute one stage at a time.
-function fused_pipeline(calls)
+function can_fuse(calls)
     isempty(calls) && return false
     (is_call(last(calls), :mutate) || is_call(last(calls), :summarise)) || return false
     grouped = mutated = false
@@ -389,7 +388,7 @@ function expand_query(df, block; native=true)
             return across_expr(:(plain_table($(esc(df)))), QuoteNode(unique(Symbol[keys...])), :summarise, args; native)
         end
     end
-    native && fused_pipeline(calls) || return table_query(esc(df), calls; native)
+    native && can_fuse(calls) || return table_query(esc(df), calls; native)
     last_mutate = findlast(c -> is_call(c, :mutate), calls)
     fused(input) = isnothing(last_mutate) ? native_query(input, block) : mutate_query(input, calls, last_mutate)
     first_nonfilter = findfirst(c -> !is_call(c, :filter), calls)

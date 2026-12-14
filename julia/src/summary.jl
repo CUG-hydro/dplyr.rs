@@ -53,7 +53,7 @@ function integer_reduction(x::StridedVector{Int64}, op::UInt32, bound::Int64)
     op == 15 ? acc : Float64(acc) / length(x)
 end
 
-function dense_summary(df, inputs, steps, outputs)
+function run_ungrouped(df, inputs, steps, outputs)
     # Keep the native accumulation order for floats and the existing NA handling.
     for name in inputs
         df[!, name] isa StridedVector{Int64} || return nothing
@@ -94,7 +94,7 @@ function post_supported(df::DataFrame, p, ranked)
                 # Pre-filter fusion may encode rows that Julia would never inspect.
                 first_output > 1 && !all(i -> isassigned(col, i), eachindex(col)) && return false
             end
-            s.op < 12 && !exact_filter(T, s.op < 6, s.integer) && return false
+            s.op < 12 && !exact_filter(T, s.op < 6, s) && return false
         else
             i = Int(s.column) + 1
             output = p.steps[first_output + i - 1]
@@ -102,7 +102,7 @@ function post_supported(df::DataFrame, p, ranked)
             if op == 12
                 T = eltype(df[!, p.outputs[i]])
                 # A rank for missing sorts last only in ascending order.
-                if s.op >= 30 && !iszero(s.integer) && Missing <: T && Base.nonmissingtype(T) <: RankedKey
+                if s.op >= 30 && !iszero(s.value) && Missing <: T && Base.nonmissingtype(T) <: RankedKey
                     return false
                 end
                 T = Base.nonmissingtype(T)
@@ -114,7 +114,7 @@ function post_supported(df::DataFrame, p, ranked)
             s.op >= 30 && continue
             value = isnothing(ranked) ? nothing : get(ranked, idx, nothing)
             if isnothing(value)
-                exact_filter(T, s.op < 24, s.integer) || return false
+                exact_filter(T, s.op < 24, s) || return false
             else
                 T === typeof(value) || return false
             end
@@ -123,8 +123,11 @@ function post_supported(df::DataFrame, p, ranked)
     true
 end
 
-@inline function exact_filter(T, integer, value)
-    T === Float64 && return !integer || Float64(value) == value
+@inline function exact_filter(T, integer, s)
+    if T === Float64
+        value = step_int(s)
+        return !integer || Float64(value) == value
+    end
     integer && (T === Int64 || T === UInt32)
 end
 
@@ -139,7 +142,7 @@ function rank_filter(s, levels, value)
     else                        # ==, !=
         isempty(r) ? 0 : first(r)
     end
-    Step(s.op, s.column, rank, 0)
+    Step(s.op, s.column, rank)
 end
 
 function bind_ranks(df, p, ranked)
@@ -156,7 +159,7 @@ function bind_ranks(df, p, ranked)
         p.steps[i] = rank_filter(s, levels, ranked[i])
         # Unlike a numeric null, a missing key has a rank. Exclude it even for !=.
         if !isempty(levels) && ismissing(last(levels))
-            insert!(p.steps, i, Step(20, s.column, length(levels), 0))
+            insert!(p.steps, i, Step(20, s.column, length(levels)))
         end
     end
     data
@@ -182,81 +185,33 @@ function bind_post(p, bounds)
     (; p.inputs, steps, p.outputs), ranked
 end
 
-is_integer_sum(df, inputs, s) = s.op == 15 &&
-    Base.nonmissingtype(eltype(df[!, inputs[s.column + 1]])) === Int64
-
-needs_julia_sum(df, inputs, steps) = !native_integer_sum[] &&
-    any(s -> is_integer_sum(df, inputs, s), steps)
-
-function julia_summary(df, inputs, steps, outputs)
-    keys = Symbol[]
-    mutations = Mutation[]
-    for (i, s) in enumerate(steps)
-        if s.op == 12
-            push!(keys, outputs[i])
-        elseif s.op == 13
-            push!(mutations, Mutation(outputs[i], Symbol[], nothing, false))
-        else
-            f = AcrossReduction(reductions[s.op - 13], !iszero(s.integer))
-            push!(mutations, Mutation(outputs[i], [inputs[s.column + 1]], f, false))
-        end
-    end
-    summarise_mutations(df, keys, mutations, false, false)
-end
-
-# Old artifacts round Int64 sums to Float64. Keep their other reductions intact.
-function legacy_summary(df, inputs, steps, outputs)
-    first_output = findfirst(s -> s.op >= 12, steps)
-    if first_output > 1
-        keep = trues(nrow(df))
-        for s in @view steps[1:first_output-1]
-            step_filter!(keep, df[!, inputs[s.column + 1]], s)
-        end
-        df = view(df, keep, :)
-    end
-    summary = @view steps[first_output:end]
-    sums = [is_integer_sum(df, inputs, s) for s in summary]
-    any(i -> summary[i].op > 13 && !sums[i], eachindex(sums)) ||
-        return julia_summary(df, inputs, summary, outputs)
-
-    # Keep output positions with counts in the sum slots. Do not send unused inputs.
-    columns = unique(s.column for (i, s) in enumerate(summary) if !sums[i] && s.op != 13)
-    native = [sums[i] || s.op == 13 ? Step(13, 0, 0, 0) :
-              Step(s.op, findfirst(==(s.column), columns) - 1, s.integer, s.real)
-              for (i, s) in enumerate(summary)]
-    out = run_native(df, inputs[columns .+ 1], native, outputs)
-    keys = outputs[1:count(s -> s.op == 12, summary)]
-    checked = copy(sums)
-    checked[1:length(keys)] .= true
-    exact = julia_summary(df, inputs, summary[checked], outputs[checked])
-    rows = if isempty(keys)
-        Colon()
-    else
-        key(row) = map(x -> distinct_negative_zero(x) ? zero(x) : x, Tuple(row))
-        index = Dict(key(row) => i for (i, row) in enumerate(eachrow(exact[!, keys])))
-        [index[key(row)] for row in eachrow(out[!, keys])]
-    end
-    for name in outputs[sums]
-        out[!, name] = exact[rows, name]
-    end
-    out
-end
-
-function run_bound_post(df, p, bounds...)
+function run_bound_post(df, p, native, bounds...)
     df isa DataFrame || return nothing
-    needs_julia_sum(df, p.inputs, p.steps) && return nothing
     bound = bind_post(p, bounds)
     isnothing(bound) && return nothing
     plan, ranked = bound
-    post_supported(df, plan, ranked) || return nothing
-    data = isnothing(ranked) ? df : bind_ranks(df, plan, ranked)
-    run_native(data, p.inputs, plan.steps, p.outputs, postptr[])
+    if native
+        post_supported(df, plan, ranked) || return nothing
+        isnothing(ranked) || (df = bind_ranks(df, plan, ranked))
+    elseif !isnothing(ranked)
+        return nothing
+    end
+    run_plan(df, plan...; native)
 end
 
-function _run(df::AbstractDataFrame, inputs, steps, outputs)
-    if all(s -> 13 <= s.op <= 17, steps)
-        out = dense_summary(df, inputs, steps, outputs)
-        isnothing(out) || return out
+# A Julia-only miss returns to the verb fallback, never to Rust.
+function run_plan(df::AbstractDataFrame, inputs, steps, outputs; native=true)
+    if !native || all(s -> 13 <= s.op <= 17, steps)
+        out = run_julia(df, inputs, steps, outputs)
+        (!native || !isnothing(out)) && return out
     end
     run_native(df, inputs, steps, outputs)
+end
+
+function run_julia(df, inputs, steps, outputs)
+    if first(steps).op >= 13
+        last(steps).op <= 17 || return nothing
+        return run_ungrouped(df, inputs, steps, outputs)
+    end
+    run_grouped(df, inputs, steps, outputs)
 end

@@ -35,7 +35,7 @@ jobs:
         with:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --locked --profile julia -p dplyr-jl
+      - run: cargo build --profile julia -p dplyr-jl
       - name: Check native symbols and package the library
         run: |
           ${{ runner.os == 'Windows' && 'python' || 'python3' }} julia/deps/bundle.py

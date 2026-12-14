@@ -6,7 +6,7 @@ function dense_bounds(keys::Vector{Int64}, capacity=length(keys))
 end
 
 # A dense integer key is its own group index. Occupied slots are already in key order.
-function dense_groups(keys::Vector{Int64}, x::Vector{Int64}, keep, op::UInt32, outputs)
+function dense_groups(keys::Vector{Int64}, x::Vector{Int64}, keep, op::UInt32)
     bounds = dense_bounds(keys)
     isnothing(bounds) && return nothing
     lo, span = bounds
@@ -28,25 +28,14 @@ function dense_groups(keys::Vector{Int64}, x::Vector{Int64}, keep, op::UInt32, o
             values[g] += v
         end
     end
-    ids = findall(!iszero, counts)
-    result = if op == 13
-        counts[ids]
-    elseif op == 14
-        integer_mean.(values[ids], counts[ids])
-    elseif op == 15
-        checked_sum.(values[ids])
-    else
-        Float64.(values[ids])
-    end
-    labels = (ids .- 1) .+ lo
-    DataFrame(AbstractVector[labels, result], outputs; copycols=false)
+    lo, counts, values
 end
 
 # Both filter ranges use the same six comparisons, first with integer then real bounds.
 function step_filter!(keep, col, s)
     code = Int(s.op) % 18
     op = getfield(Base, comparisons[code % 6 + 1])
-    value = code < 6 ? s.integer : s.real
+    value = code < 6 ? step_int(s) : step_float(s)
     f = LiteralFilter(op, value)
     if col isa PrimitiveFilterColumn
         apply_column_filter!(keep, f, col)
@@ -100,7 +89,7 @@ function summary_partition(df, keys, sort)
 end
 
 function reduce_groups(col, rows, ranges, s)
-    f = AcrossReduction(reductions[s.op - 13], !iszero(s.integer))
+    f = AcrossReduction(reductions[s.op - 13], !iszero(s.value))
     [f(view(col, view(rows, r))) for r in ranges]
 end
 
@@ -116,23 +105,44 @@ function grouped_summary(df, inputs, steps, outputs, keys, partition)
 end
 
 function dense_reduction(df, inputs, steps, outputs, keep)
-    length(outputs) == 2 || return nothing
     key = df[!, outputs[1]]
-    agg = steps[2]
+    key isa Vector{Int64} || return nothing
+    # Every group has a count. Mean and sum share one exact accumulator.
+    agg = Step(13)
+    for s in @view steps[2:end]
+        s.op == 12 && return nothing
+        s.op == 13 && continue
+        required = Step(s.op == 14 ? 15 : s.op, s.column)
+        agg.op == 13 || agg == required || return nothing
+        agg = required
+    end
     x = agg.op == 13 ? key : df[!, inputs[agg.column + 1]]
-    key isa Vector{Int64} && x isa Vector{Int64} || return nothing
-    dense_groups(key, x, keep, agg.op, outputs)
+    x isa Vector{Int64} || return nothing
+    groups = dense_groups(key, x, keep, agg.op)
+    isnothing(groups) && return nothing
+    lo, counts, values = groups
+    ids = findall(!iszero, counts)
+    out = DataFrame()
+    out[!, outputs[1]] = (ids .- 1) .+ lo
+    for i in 2:length(outputs)
+        op = steps[i].op
+        out[!, outputs[i]] = if op == 13
+            counts[ids]
+        elseif op == 14
+            [integer_mean(values[g], counts[g]) for g in ids]
+        elseif op == 15
+            [checked_sum(values[g]) for g in ids]
+        else
+            [Float64(values[g]) for g in ids]
+        end
+    end
+    out
 end
 
-# Try direct addressing for a single dense integer reduction. Otherwise use
+# Try direct addressing with one shared accumulator. Otherwise use
 # the same partition for any number of keys, summaries and literal filters.
-function run_julia_post(df, p, bounds...)
+function run_grouped(df, inputs, steps, outputs)
     df isa DataFrame && nrow(df) <= typemax(UInt32) || return nothing
-    bound = bind_post(p, bounds)
-    isnothing(bound) && return nothing
-    plan, ranked = bound
-    isnothing(ranked) || return nothing
-    (; inputs, steps, outputs) = plan
     k = findfirst(s -> s.op >= 12, steps)
     steps[k].op == 12 || return nothing
     i = k + length(outputs)
@@ -165,7 +175,7 @@ function run_julia_post(df, p, bounds...)
         isnothing(mask) && return nothing
         out = gather_rows(out, findall(mask))
     end
-    specs = [(outputs[s.column + 1], !iszero(s.integer)) for s in @view steps[i:end]]
+    specs = [(outputs[s.column + 1], !iszero(s.value)) for s in @view steps[i:end]]
     # Sort only surviving groups. Their keys break ties as in a stable arrange.
     for key in keys
         push!(specs, (key, false))

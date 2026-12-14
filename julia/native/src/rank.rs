@@ -58,7 +58,7 @@ unsafe fn rank(spans: &[Span], codes: *mut i64, reps: *mut usize) -> Option<usiz
 // The caller supplies live arrays of length n and readable nonempty spans. The two
 // output arrays may be uninitialized and must not overlap each other or the input.
 #[no_mangle]
-unsafe extern "C" fn dj_rank_strings(
+unsafe extern "C" fn dplyr_rank_strings(
     spans: *const Span,
     n: usize,
     codes: *mut i64,
@@ -107,7 +107,7 @@ mod tests {
             .collect();
         let (mut codes, mut reps) = ([0; 11], [0; 11]);
         let count = unsafe {
-            dj_rank_strings(spans.as_ptr(), spans.len(), codes.as_mut_ptr(), reps.as_mut_ptr())
+            dplyr_rank_strings(spans.as_ptr(), spans.len(), codes.as_mut_ptr(), reps.as_mut_ptr())
         };
         assert_eq!(count, 7);
         assert_eq!(codes, [6, 3, 1, 7, 5, 4, 4, 3, 2, 1, 6]);
@@ -119,11 +119,11 @@ mod tests {
         let span = Span { data: ptr::null(), len: 1 };
         let (mut code, mut rep) = (0, 0);
         unsafe {
-            assert_eq!(dj_rank_strings(ptr::null(), 0, ptr::null_mut(), ptr::null_mut()), 0);
-            assert_eq!(dj_rank_strings(&span, usize::MAX, &mut code, &mut rep), usize::MAX);
-            assert_eq!(dj_rank_strings(ptr::null(), 1, &mut code, &mut rep), usize::MAX);
-            assert_eq!(dj_rank_strings(&span, 1, ptr::null_mut(), &mut rep), usize::MAX);
-            assert_eq!(dj_rank_strings(&span, 1, &mut code, &mut rep), usize::MAX);
+            assert_eq!(dplyr_rank_strings(ptr::null(), 0, ptr::null_mut(), ptr::null_mut()), 0);
+            assert_eq!(dplyr_rank_strings(&span, usize::MAX, &mut code, &mut rep), usize::MAX);
+            assert_eq!(dplyr_rank_strings(ptr::null(), 1, &mut code, &mut rep), usize::MAX);
+            assert_eq!(dplyr_rank_strings(&span, 1, ptr::null_mut(), &mut rep), usize::MAX);
+            assert_eq!(dplyr_rank_strings(&span, 1, &mut code, &mut rep), usize::MAX);
         }
         assert_eq!((code, rep), (0, 0));
     }

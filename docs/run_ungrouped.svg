@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 196" width="900" height="196">
+  <title>run_ungrouped：同一列分别求均值、最大值，行数直接取自表</title>
+  <style>
+    text { font: 19px 'PingFang SC', sans-serif; text-anchor: middle; fill: #18344b }
+    .code { font-family: 'DejaVu Sans Mono', monospace; font-size: 18px }
+    .label { font-weight: bold; fill: #006d62 }
+    .link { fill: none; stroke: #486276; stroke-width: 2; marker-end: url(#arrow) }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#486276"/>
+    </marker>
+  </defs>
+  <text class="label" x="121" y="23">输入表</text>
+  <text class="label" x="453" y="23">每个汇总独立计算</text>
+  <text class="label" x="779" y="23">结果表只有一行</text>
+  <g fill="#f1f5f8">
+    <rect y="40" width="242" height="94" rx="8"/>
+    <rect y="146" width="242" height="46" rx="8"/>
+  </g>
+  <text class="code" x="121" y="78">Q :: Int64</text>
+  <text class="code" x="121" y="110">[10, 20, 50, 40]</text>
+  <text class="code" x="121" y="175">nrow(df) = 4</text>
+  <g fill="#e1f4ee">
+    <rect x="297" y="40" width="312" height="44" rx="8"/>
+    <rect x="297" y="93" width="312" height="44" rx="8"/>
+    <rect x="297" y="146" width="312" height="46" rx="8"/>
+  </g>
+  <text class="code" x="453" y="69">mean(Q) = 120 / 4</text>
+  <text class="code" x="453" y="122">maximum(Q) = 50</text>
+  <text x="453" y="176"><tspan class="code">n()</tspan>　无需扫描 Q</text>
+  <g class="link">
+    <path d="M242 62H291"/><path d="M242 115H291"/><path d="M242 169H291"/>
+    <path d="M609 62H629V169H609" marker-end="none"/><path d="M609 115H661"/>
+  </g>
+  <rect x="667" y="68" width="233" height="94" rx="8" fill="#e7effb"/>
+  <path d="M667 115H900" stroke="white" stroke-width="3"/>
+  <text class="code" y="98"><tspan x="705">avg</tspan><tspan x="781">peak</tspan><tspan x="859">rows</tspan></text>
+  <text class="code" y="145"><tspan x="705">30</tspan><tspan x="781">50</tspan><tspan x="859">4</tspan></text>
+</svg>

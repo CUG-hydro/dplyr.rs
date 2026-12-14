@@ -84,10 +84,10 @@ function grouped_reductions(df, keys, mutations, outputs, native)
     type_of(col) = Base.nonmissingtype(eltype(df[!, col]))
     all(k -> type_of(k) in (String, Int64), keys) || return nothing
     inputs = copy(keys)
-    steps = [Step(12, i - 1, 0, 0) for i in eachindex(keys)]
+    steps = [Step(12, i - 1) for i in eachindex(keys)]
     for m in mutations
         if isnothing(m.f)
-            push!(steps, Step(13, 0, 0, 0))
+            push!(steps, Step(13))
         elseif m.f isa AcrossReduction && type_of(only(m.inputs)) in (Int64, Float64)
             col = only(m.inputs)
             idx = findfirst(==(col), inputs)
@@ -96,7 +96,7 @@ function grouped_reductions(df, keys, mutations, outputs, native)
                 idx = length(inputs)
             end
             op = findfirst(==(m.f.op), reductions)
-            push!(steps, Step(13 + op, idx - 1, m.f.na_rm, 0))
+            push!(steps, Step(13 + op, idx - 1, m.f.na_rm))
         else
             return nothing
         end
@@ -105,10 +105,9 @@ function grouped_reductions(df, keys, mutations, outputs, native)
     # Dense packed keys need neither a temporary table nor a second grouping pass.
     partition = dense_partition(packed_codes(df, keys))
     isnothing(partition) || return grouped_summary(df, inputs, steps, names, keys, partition)
-    native || return run_julia_post(df, (; inputs, steps, outputs=names))
     # Package precompilation exercises the planner without opening the library.
-    runptr[] != C_NULL || return nothing
-    _run(df, inputs, steps, names)
+    native && runptr[] == C_NULL && return nothing
+    run_plan(df, inputs, steps, names; native)
 end
 
 function across_summarise(df, keys, operations; temporary=false, native=true)
@@ -117,6 +116,52 @@ function across_summarise(df, keys, operations; temporary=false, native=true)
         op isa Mutation ? push!(mutations, op) : append!(mutations, across_mutations(df, keys, op))
     end
     summarise_mutations(df, keys, mutations, temporary, native)
+end
+
+# DataFrames expands the two named fields into the requested output columns.
+struct PairedReduction <: Function
+    first::Symbol
+end
+
+function (r::PairedReduction)(x)
+    if r.first in (:minimum, :maximum)
+        lo, hi = extrema(x)
+        a, b = Float64(lo), Float64(hi)
+    else
+        a = AcrossReduction(:sum, false)(x)
+        b = Float64(a) / length(x)
+    end
+    r.first in (:minimum, :sum) ? (a=a, b=b) : (a=b, b=a)
+end
+
+function paired_reduction(df, a, b)
+    a.f isa AcrossReduction && b.f isa AcrossReduction || return nothing
+    a.inputs == b.inputs && !a.f.na_rm && !b.f.na_rm || return nothing
+    ops = (a.f.op, b.f.op)
+    ops in ((:minimum, :maximum), (:maximum, :minimum), (:sum, :mean), (:mean, :sum)) || return nothing
+    df[!, only(a.inputs)] isa Union{Vector{Int64},Vector{Float64}} || return nothing
+    a.inputs => PairedReduction(a.f.op) => [a.name, b.name]
+end
+
+function summary_specs(df, mutations, grouped)
+    # Single-output transforms can carry column metadata through a same-name result.
+    can_pair = grouped && isempty(colmetadatakeys(df))
+    specs = Pair[]
+    i = 1
+    while i <= length(mutations)
+        m = mutations[i]
+        # A callback can replace a later input column, invalidating its storage type.
+        can_pair &= isnothing(m.f) || m.f isa AcrossReduction
+        pair = can_pair && i < length(mutations) ? paired_reduction(df, m, mutations[i+1]) : nothing
+        if isnothing(pair)
+            push!(specs, isnothing(m.f) ? nrow => m.name : mutation_source(df, m, AcrossScalar(m)))
+            i += 1
+        else
+            push!(specs, pair)
+            i += 2
+        end
+    end
+    specs
 end
 
 function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporary, native=true)
@@ -145,14 +190,13 @@ function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporar
         isnothing(result) || return result
     end
     # Match Polars' numeric key equality, keeping the first original key as the label.
-    normalize = !(source isa GroupedDataFrame) || temporary || any(m -> m.f isa DistinctCount, mutations)
-    table, by = normalize ? comparison_keys(df, keys) : (df, keys)
+    table, by = comparison_keys(df, keys)
     groups = if source isa GroupedDataFrame && by === keys
         source
     else
         isempty(by) ? df : groupby(table, by; sort=!temporary)
     end
-    specs = [isnothing(m.f) ? nrow => m.name : mutation_source(df, m, AcrossScalar(m)) for m in mutations]
+    specs = summary_specs(df, mutations, !isempty(keys))
     out = if by === keys && isdisjoint(keys, outputs)
         combine(groups, specs; threads=false)
     else

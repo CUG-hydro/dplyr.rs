@@ -38,11 +38,11 @@ end
 
 function table_summary(table, plan)
     df, keys = plain_table(table), group_keys(table)
-    isempty(keys) && return _run(df, plan...)
+    isempty(keys) && return run_plan(df, plan...)
     isdisjoint(keys, plan.outputs) || throw(ArgumentError("summary name conflicts with a grouping column"))
     inputs = union(plan.inputs, keys)
-    groups = [Step(12, findfirst(==(k), inputs) - 1, 0, 0) for k in keys]
-    _run(df, inputs, vcat(groups, plan.steps), vcat(keys, plan.outputs))
+    groups = [Step(12, findfirst(==(k), inputs) - 1) for k in keys]
+    run_plan(df, inputs, vcat(groups, plan.steps), vcat(keys, plan.outputs))
 end
 
 is_by_arg(arg) = Meta.isexpr(arg, :kw, 2) && first(arg.args) === :by
@@ -158,9 +158,8 @@ function table_query(input, calls; native=true, post=true)
                 if native
                     :($guard ? table_summary($table, $(QuoteNode(p))) : $fallback)
                 else
-                    # Share the integer kernel, never the native fallback in _run.
                     :(let result = $guard && $table isa AbstractDataFrame ?
-                            dense_summary($table, $(QuoteNode(p))...) : nothing
+                            run_plan($table, $(QuoteNode(p))...; native=false) : nothing
                           result === nothing ? $fallback : result
                       end)
                 end
@@ -179,14 +178,16 @@ function table_query(input, calls; native=true, post=true)
 end
 
 # External groups can omit rows. Reuse only the preceding plain group_by, and
-# only for direct calls: resolving a computed callable could mutate the keys.
+# only for direct calls with column names or numeric literals as arguments.
+# Resolving a computed callable before the summary could mutate the keys.
 function reusable_groups(previous, args)
     is_call(previous, :group_by) && length(previous.args) > 1 || return false
     all(x -> x isa Symbol, previous.args[2:end]) || return false
     for arg in args
         Meta.isexpr(arg, :kw, 2) || return false
         rhs = arg.args[2]
-        Meta.isexpr(rhs, :call) && all(x -> x isa Symbol, rhs.args) || return false
+        Meta.isexpr(rhs, :call) && first(rhs.args) isa Symbol || return false
+        all(x -> x isa Union{Symbol,Number}, Iterators.drop(rhs.args, 1)) || return false
     end
     true
 end

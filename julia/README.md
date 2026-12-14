@@ -20,9 +20,19 @@ obs = DataFrame(site=["A", "B", "A"], Q=[20., 12., 30.])
 @dplyr julia_only=true obs |> group_by(site) |> summarise(peak = maximum(Q)) |> arrange(site)
 ```
 
-纯 Julia 路径不调用 Rust。无分组的 `Int64` 列汇总与默认路径共用整列计算程序。对单个稠密 `Int64` 键和单项整数列汇总（或 `n()`），Julia 直接执行与默认路径相同格式的 `Step` 指令，支持汇总前后筛选和排序。它用键值与最小键的差作下标，只有键值跨度（最大值 − 最小值 + 1）不超过输入行数时才分配分组数组。按定宽短字符串分组的 `across` 也可复用 Julia 键编码。其他情况（如稀疏整数键或可缺失数值列）仍可用 DataFrames.jl 逐步执行。浮点归约顺序可能不同。
+纯 Julia 路径不调用 Rust。无分组的 `Int64` 列汇总与默认路径共用整列计算程序。按单个稠密 `Int64` 键分组时，同一 `Int64` 列的 `sum`、`mean` 和 `n()` 共用一次分组累加。单独求 `minimum` 或 `maximum` 时也可同时返回 `n()`。Julia 用键值与最小键的差作下标，仅当键值跨度（最大值 − 最小值 + 1）不超过输入行数时才分配分组数组。不同列或无法共用累加结果的汇总可共用分组行号。两种路径都支持汇总前后筛选和排序。按定宽短字符串分组的 `across` 也可复用 Julia 键编码。其他情况（如稀疏整数键或可缺失数值列）仍可用 DataFrames.jl 逐步执行。浮点归约顺序可能不同。
 
 若连动态库也不希望加载，在 `using TableAlgebra` **之前**设置 `ENV["DPLYR_JL_LIBRARY"] = ""`，需要原生库的默认查询将报错。
+
+**混合汇总。** 同时求极值、分位数和行数时，Julia 复用同一份分组。下例中 `minimum` 和 `maximum` 一起扫描组内流量，`quantile` 单独取值，`n()` 直接读取组长。
+
+```julia
+using Statistics: quantile
+@dplyr obs |> group_by(site) |>
+    summarise(low=minimum(Q), high=maximum(Q), p90=quantile(Q, 0.9), rows=n())
+```
+
+在这条通用路径上，同一普通 `Int64` 或 `Float64` 列的相邻极值、相邻 `sum` 和 `mean` 可分别合并计算。遇到自定义函数后，后续汇总保持独立，以免回调改变输入列。
 
 `mutate` 可直接调用自己编写的 Julia 函数，无需注册。`f(Q)` 传入整列（分组后传入组内列），`f.(Q)` 逐元素调用，两种写法都可传入多个列名。标量结果在组内重复，向量结果须与组内行数相同。赋值按书写顺序执行，返回新表，不修改输入。
 
@@ -122,7 +132,7 @@ level = 990
 
 数值阈值支持 `Int64` 范围内的定宽整数和 `Float16/32/64`，前提是原生比较不损失精度。对 `String`、`Date`、`DateTime` 和 `Bool` 分组键，可用同类型标量比较，例如 `filter(site == !!station)`。Julia 按键的顺序编码，Rust 比较编码，结果保留原列类型。即使阈值不在键中也能正确筛选；缺失键不通过任何比较，包括 `!=`。
 
-向量、任意 `!!表达式`、不支持的类型和需要保留原表视图的筛选沿用 Julia 路径。用户函数仍由 Julia 调用，前后符合条件的步骤可分别交给 Rust。动态库缺少 `dj_run_v2` 时不合并执行。旧动态库不支持原生 `Int64` 求和时，该求和自动改用 Julia。
+向量、任意 `!!表达式`、不支持的类型和需要保留原表视图的筛选沿用 Julia 路径。用户函数仍由 Julia 调用，前后符合条件的步骤可分别交给 Rust。Julia 加载新版动态库时调用一次 `dplyr_abi_version()`，确认 ABI 版本为 3 后，直接向 `dplyr_run` 传递 16 字节指令。不兼容的库在加载时即报错。
 
 同一张表反复按**字符串列**分组时，可提前编码一次：
 
@@ -132,22 +142,22 @@ obs[!, :site] = group_key(obs[!, :site])
 
 编码后的列仍可按字符串读取，保留 `missing` 和原有分组顺序；它是只读快照，原字符串列发生变化后应重新编码。查询直接借用每行一个 `Int64` 的编码，不再扫描字符串。单次查询直接用普通字符串即可。若首个 `Float64` 大于正数的筛选淘汰大部分行，只为候选行编码；普通字符串键均不超过 7 字节时，用字节与长度生成保序整数，避免逐行查字典。候选键过长或列可含 `missing` 时仍用字典编码。
 
-对大型乱序 `Vector{String}`，Julia 组装逐行的指针和字节数；Rust 在一次同步调用中建字典、排序不同键，写回保序编号和代表行号。两边均不复制输入字符串的内容，但描述符、编号和字典仍占工作内存。旧动态库缺少该入口时自动沿用 Julia 编码；在源码目录执行 `julia julia/deps/compile.jl` 可启用新内核。
+对大型乱序 `Vector{String}`，Julia 组装逐行的指针和字节数；Rust 在一次同步调用中建字典、排序不同键，写回保序编号和代表行号。两边均不复制输入字符串的内容，但描述符、编号和字典仍占工作内存。禁用动态库时使用 Julia 编码。
 
 默认使用 Julia 的包预编译缓存：安装时预编译常用查询、选列与改名、连接与追加、加权计数、分组 `across`、`mutate` 的通用变换和结果表构造。用户函数仍在首次调用时按实际列类型编译。同一 Julia 环境的各个终端都可复用缓存，不需要自定义镜像或后台服务。每个新进程仍需加载 DataFrames。
 
 ## 安装
 
-Julia 1.10 及以上，在 Julia REPL 中运行：
+当前源码要求 ABI 3。配套 Artifact 发布前，请按下文从源码编译。若使用已发布的 v0.1.1 动态库，请在 Julia 1.10 及以上版本安装与其匹配的源码：
 
 ```julia
-using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia")
+using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="julia", rev="ed52e9cd0522")
 using TableAlgebra
 ```
 
-首次加载时，Julia 根据本机架构自动下载、校验并缓存动态库，无需安装 Rust 或 R。包尚未注册到 General，请使用上述仓库地址。示例若使用 `DataFrames`，请另行执行 `Pkg.add("DataFrames")`。
+首次加载时，Julia 根据本机架构自动下载、校验并缓存配套的动态库，无需安装 Rust 或 R。包尚未注册到 General；若运行示例，请另行执行 `Pkg.add("DataFrames")`。
 
-| 系统 | 预编译库（v0.1.1） |
+| 系统 | 预编译库平台（v0.1.1 使用旧布局） |
 |---|---|
 | Windows | x86_64 |
 | macOS | ARM64（Apple Silicon） |
@@ -167,4 +177,4 @@ julia --project=julia julia/examples/analysis.jl
 
 `deps/compile.jl` 用 Cargo 构建本平台的动态库，仅需构建一次；已有动态库时可用 `DPLYR_JL_LIBRARY` 指定绝对路径，跳过构建。运行脚本时不调用 Cargo。包的测试入口为 `julia --project=julia -e 'using Pkg; Pkg.test()'`；参见[性能对照](../bench/README.md)。
 
-发布维护：`main` 和 PR 的 Linux CI 使用 Julia 最新稳定版运行完整测试。`julia-v*` 标签触发四个平台的编译、动态库入口检查和打包，仅在汇总阶段使用 Julia 标准库生成安装清单。发布完成后，将同一 Release 的 `Artifacts.toml` 更新到 `julia/Artifacts.toml` 并提交，后续通过 `Pkg` 安装的用户才会使用新库。
+发布维护：`main` 和 PR 的 Linux CI 使用 Julia 最新稳定版运行完整测试。`julia-v*` 标签触发四个平台的编译、动态库入口检查和打包，仅在汇总阶段使用 Julia 标准库生成安装清单。发布完成后，将同一 Release 的 `Artifacts.toml` 更新到 `julia/Artifacts.toml` 并提交，后续通过 `Pkg` 安装的用户才会使用新库。新版动态库统一使用 `dplyr_` 前缀；若修改 ABI，须同步更新 Rust 返回的版本号、Julia 的 `ABI_VERSION` 和打包检查。

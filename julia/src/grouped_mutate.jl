@@ -91,7 +91,7 @@ function grouped_summary!(out, keys, mutations, plan)
         ids[rows] .= first(rows)
     end
     out[!, id] = ids
-    restore_group_keys(out, keys, _run(out, plan...), id)
+    restore_group_keys(out, keys, run_plan(out, plan...), id)
 end
 
 function restore_group_keys(out, keys, result, id)

@@ -7,17 +7,16 @@
     macroexpand(@__MODULE__, :(@dplyr summarize(df; m = mean(a), s = sum(b, na_rm = true), n = n())))
     df = DataFrame(a=[1, 2], b=[3, 4])
     p = plan(:(summarise(m = mean(a), s = sum(b), n = n())))
-    precompile(run_julia_post, (DataFrame, typeof(p)))
-    precompile(run_bound_post, (DataFrame, typeof(p)))
+    precompile(run_bound_post, (DataFrame, typeof(p), Bool))
     for T in (Int64, Float64, Bool, String, Date, DateTime)
-        precompile(run_bound_post, (DataFrame, typeof(p), Tuple{Int, T}))
+        precompile(run_bound_post, (DataFrame, typeof(p), Bool, Tuple{Int, T}))
     end
     table_summary(df, p)
 
     # Compile dictionary binding and handoff without loading the native library.
     for key in ("a", Date(2000), DateTime(2000), true)
         keys = DataFrame(k=[key])
-        template = (inputs=[:k], steps=[Step(19, 0, 0, 0)], outputs=[:k])
+        template = (inputs=[:k], steps=[Step(19)], outputs=[:k])
         data = bind_ranks(keys, template, Dict{Int,Any}(1 => key))
         precompile(prepare, (typeof(data.k), Bool, Vector{Any}, Nothing))
         precompile(length, (typeof(data.k),))
@@ -92,7 +91,7 @@ precompile(table_query, (Symbol, Vector{Any}))
 precompile(table_query, (Expr, Vector{Any}))
 precompile(plain_table, (GroupedDataFrame{DataFrame},))
 precompile(mutate_query, (Symbol, Vector{Any}, Int))
-for run in (_run, run_native)
+for run in (run_plan, run_julia, run_native)
     precompile(run, (DataFrame, Vector{Symbol}, Vector{Step}, Vector{Symbol}))
 end
 precompile(native_string_ranks, (Vector{String}, Vector{Int64}))
@@ -156,7 +155,11 @@ end
     write_column!(obs, groups, Mutation(:v3, [:v2], abs, true), obs.v2)
     # Compile DataFrames' multi-column scalar adapter, not a caller's function.
     delta = Mutation(:delta, [:v, :v2], (x, y) -> sum(x) - sum(y), false)
-    summarise_mutations(groupby(obs, groupcols; sort=true), groupcols, Mutation[delta], false)
+    grouped = groupby(obs, groupcols; sort=true)
+    summarise_mutations(grouped, groupcols, Mutation[delta], false)
+    # Cache DataFrames' two-result adapter for both numeric column types.
+    combine(grouped, Pair[[:i] => PairedReduction(:sum) => [:s, :m],
+                          [:v] => PairedReduction(:maximum) => [:hi, :lo]]; threads=false)
     # DataFrames specializes grouping on key types and scalar adapters on column storage.
     for sorted in (true, nothing)
         groupby(obs, [:i, :a]; sort=sorted)
@@ -171,7 +174,7 @@ end
     end
     # Cache scalar collection independently of the grouping schema and query plan.
     for col in ([1, 2], [1, missing], [1., 2.], [1., missing])
-        reduce_groups(col, [1, 2], [1:2], Step(16, 0, 1, 0))
+        reduce_groups(col, [1, 2], [1:2], Step(16, 0, true))
     end
     # Exercise the result schema without calling Rust during package precompilation.
     DataFrame(AbstractVector[Int64[1], Float64[2], UInt32[1]], [:key, :value, :rows]; copycols=false)

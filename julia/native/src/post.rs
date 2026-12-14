@@ -59,14 +59,16 @@ impl<'a> Key<'a> {
         };
         match self {
             Self::Int(c) if step.op < 24 => {
-                rows.retain(|&i| keep(c.get(i).map(|v| v.cmp(&step.integer))))
+                let rhs = step.int();
+                rows.retain(|&i| keep(c.get(i).map(|v| v.cmp(&rhs))))
             }
             Self::Count(c) if step.op < 24 => {
-                rows.retain(|&i| keep(c.get(i).map(|v| i64::from(v).cmp(&step.integer))))
+                let rhs = step.int();
+                rows.retain(|&i| keep(c.get(i).map(|v| i64::from(v).cmp(&rhs))))
             }
             Self::Float(c) => {
                 // The planner admits integer literals here only when exactly representable.
-                let rhs = if step.op < 24 { step.integer as f64 } else { step.real };
+                let rhs = if step.op < 24 { step.int() as f64 } else { step.float() };
                 rows.retain(|&i| keep(c.get(i).and_then(|v| v.partial_cmp(&rhs))));
             }
             _ => polars_bail!(ComputeError: "expected an integer literal for integer output"),
@@ -86,8 +88,8 @@ pub(super) fn rows(data: &DataFrame, steps: &[Step]) -> PolarsResult<Vec<usize>>
             18..=29 if verb.len() == 1 => Key::new(data, s.column)?.retain(&mut rows, s)?,
             30 => {
                 for key in verb {
-                    polars_ensure!(key.integer == 0 || key.integer == 1, ComputeError: "invalid arrange direction");
-                    order.push((Key::new(data, key.column)?, key.integer != 0));
+                    polars_ensure!(key.value <= 1, ComputeError: "invalid arrange direction");
+                    order.push((Key::new(data, key.column)?, key.value != 0));
                 }
             }
             _ => polars_bail!(ComputeError: "invalid operation after summarise"),

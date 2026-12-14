@@ -1,7 +1,23 @@
 use super::*;
 
 fn step(op: u32, column: u32, integer: i64) -> Step {
-    Step { op, column, integer, real: integer as f64 }
+    Step { op, column, value: integer.cast_unsigned() }
+}
+
+#[test]
+fn step_abi_layout_and_payload_bits() {
+    assert_eq!(dplyr_abi_version(), 3);
+    assert_eq!(std::mem::size_of::<Step>(), 16);
+    assert_eq!(std::mem::offset_of!(Step, op), 0);
+    assert_eq!(std::mem::offset_of!(Step, column), 4);
+    assert_eq!(std::mem::offset_of!(Step, value), 8);
+    for integer in [i64::MIN, -1, 0, i64::MAX] {
+        assert_eq!(step(0, 0, integer).int(), integer);
+    }
+    for float in [-0.0, f64::INFINITY, f64::from_bits(0x7ff8_0000_0000_0042)] {
+        let s = Step { op: 28, column: 0, value: float.to_bits() };
+        assert_eq!(s.float().to_bits(), float.to_bits());
+    }
 }
 
 #[test]
@@ -87,9 +103,16 @@ fn literal_predicates_drop_null_and_nan_and_compare_integers_exactly() -> Polars
     for op in 18..30 {
         assert_eq!(post::rows(&data, &[step(op, 0, 0)])?, expected[(op as usize - 18) % 6]);
     }
+    let pred = |op, value: f64| Step { op, column: 0, value: value.to_bits() };
+    assert_eq!(post::rows(&data, &[pred(28, -0.0)])?, [3]);
+    assert_eq!(post::rows(&data, &[pred(24, -0.5)])?, [3, 4]);
+    assert!(post::rows(&data, &[pred(29, f64::NAN)])?.is_empty());
+
     let n = 1i64 << 53;
-    let data = df!("x" => [n, n + 1])?;
-    assert_eq!(post::rows(&data, &[step(18, 0, n)])?, [1]);
+    let data = df!("x" => [i64::MIN, i64::MIN + 1, n, n + 1])?;
+    assert_eq!(post::rows(&data, &[step(18, 0, n)])?, [3]);
+    assert_eq!(post::rows(&data, &[step(22, 0, i64::MIN)])?, [0]);
+    assert!(post::rows(&data, &[step(30, 0, -1)]).is_err());
     assert!(post::rows(&data, &[step(31, 0, 0)]).is_err());
     assert!(post::rows(&data, &[step(18, 1, 0)]).is_err());
     Ok(())
@@ -153,7 +176,7 @@ fn count_only_abi_uses_input_height_without_buffers() {
     for (limit, expected) in [(5, vec![Some(6)]), (6, vec![])] {
         let steps = [step(13, 0, 0), step(18, 0, limit), step(30, 0, 1)];
         let err =
-            unsafe { dj_run_v2(ptr::null(), 0, 6, steps.as_ptr(), steps.len(), ctx, receive) };
+            unsafe { dplyr_run(ptr::null(), 0, 6, steps.as_ptr(), steps.len(), ctx, receive) };
         assert!(err.is_null());
         assert_eq!(out.values, expected);
         assert!(!out.nullable);
@@ -161,9 +184,9 @@ fn count_only_abi_uses_input_height_without_buffers() {
     if let Some(too_many) = (u32::MAX as usize).checked_add(1) {
         let steps = [step(13, 0, 0), step(30, 0, 0)];
         let err = unsafe {
-            dj_run_v2(ptr::null(), 0, too_many, steps.as_ptr(), steps.len(), ctx, receive)
+            dplyr_run(ptr::null(), 0, too_many, steps.as_ptr(), steps.len(), ctx, receive)
         };
         assert!(!err.is_null());
-        unsafe { dj_free_error(err) };
+        unsafe { dplyr_free_error(err) };
     }
 }

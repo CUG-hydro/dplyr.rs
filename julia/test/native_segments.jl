@@ -25,10 +25,9 @@ end
         for entry in (native[] == C_NULL ? (C_NULL,) : (C_NULL, countedptr))
             TableAlgebra.postptr[] = entry
             fused = entry != C_NULL
-            fused_int_sum = fused && TableAlgebra.native_integer_sum[]
             empty!(segments)
             @test query(df) == DataFrame(k=[2, 1, 3], total=[12, 3, 2])
-            @test segments == (fused_int_sum ? [[12, 15, 18, 30]] : [])
+            @test segments == (fused ? [[12, 15, 18, 30]] : [])
             empty!(segments)
 
             # Reuse one expansion with different values and numeric representations.
@@ -37,7 +36,18 @@ end
             @test above(df, 12).k == Int[]
             # Floating thresholds on integer totals use Julia's mixed-type comparison.
             expected = [[12, 15, 18, 30], [12, 15, 18, 30]]
-            @test segments == (fused_int_sum ? expected : [])
+            @test segments == (fused ? expected : [])
+            empty!(segments)
+
+            let data = DataFrame(k=[1, 1, 2, 2, 3, 3], x=[-3., -1.5, -1.5, 2., 2., 3.],
+                                 y=[8., -1.5, -1.5, missing, 2., NaN])
+                select_groups(d, bound) = @dplyr d |> filter(x > -2.25) |> group_by(k) |>
+                    summarise(total=sum(y, na_rm=true)) |> filter(total >= !!bound) |>
+                    arrange(desc(total), k)
+                @test select_groups(data, -1.5).k == [3, 1, 2]
+                @test select_groups(data, -1).k == [3]
+                @test segments == (fused ? [[6, 12, 15, 25, 30, 31], [6, 12, 15, 19, 30, 31]] : [])
+            end
             empty!(segments)
 
             let lo = 2, hi = 12.0
@@ -71,7 +81,7 @@ end
                     filter(site == !!site) |> filter(day >= !!day) |> filter(flag == !!flag) |>
                     filter(total > !!level) |> arrange(desc(total))
                 @test got.total == [10, 7] && got.day == [Date(2020), Date(2021)]
-                @test segments == (fused_int_sum ? [[12, 12, 12, 15, 22, 19, 22, 18, 30]] : [])
+                @test segments == (fused ? [[12, 12, 12, 15, 22, 19, 22, 18, 30]] : [])
             end
             empty!(segments)
             let data = DataFrame(k=group_key(["c", "a", "a"])), level = "b"
@@ -92,7 +102,7 @@ end
             @test above(df, missing).k == Int[]
             @test isempty(segments)
             @test above(df, 2^53 + 1).k == Int[]
-            @test segments == (fused_int_sum ? [[12, 15, 18, 30]] : [])
+            @test segments == (fused ? [[12, 15, 18, 30]] : [])
             empty!(segments)
             let level = 3, (>) = (a, b) -> a < b
                 out = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
@@ -105,7 +115,7 @@ end
             partial = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
                 arrange(desc(total)) |> arrange(k, by_group=false)
             @test partial.k == [1, 2, 3]
-            @test segments == (fused_int_sum ? [[12, 15, 30]] : [])
+            @test segments == (fused ? [[12, 15, 30]] : [])
             empty!(segments)
 
             # Returned filters retain their unfiltered parent. Views (including
@@ -135,7 +145,7 @@ end
                 (>) = (a, b) -> (push!(seen, a); a < b)
                 out = @dplyr df |> filter(x > 5) |> group_by(k) |> summarise(total=sum(x)) |> arrange(total)
                 @test seen == df.x && out.total == [2., 3., 4.]
-                @test length(segments) == Int(fused_int_sum)
+                @test length(segments) == Int(fused)
             end
             empty!(segments)
             let seen = Int[], (>) = (a, b) -> a < b
@@ -168,14 +178,14 @@ end
             @test out.high == [4., 5., 14.]
             out.high[1] = 0
             @test held[] == [12., 3., 2.] && df == original
-            @test length(segments) == Int(fused) + Int(fused_int_sum)
+            @test length(segments) == 2 * Int(fused)
 
             empty!(segments)
             empty!(seen)
             fail(x) = (push!(seen, x); x == 3 && error("stop"); x)
             @test_throws ErrorException (@dplyr df |> group_by(k) |> summarise(total=sum(x)) |> arrange(desc(total)) |>
                 mutate(score=fail.(total)) |> group_by(k) |> summarise(high=maximum(score)) |> arrange(high))
-            @test seen == [12., 3.] && length(segments) == Int(fused_int_sum)
+            @test seen == [12., 3.] && length(segments) == Int(fused)
         end
     finally
         TableAlgebra.postptr[] = native[]
@@ -204,7 +214,7 @@ end
         @test (@dplyr julia_only=true summarise(df; s=sum(x), by=nothing)).s == [2^53 + 4]
         @test isempty(segments)
         @test (@dplyr julia_only=false df |> group_by(k) |> summarise(s=sum(x))).s == [3, 2^53 + 1]
-        @test segments == (TableAlgebra.native_integer_sum[] ? [[12, 15]] : [])
+        @test segments == [[12, 15]]
     finally
         TableAlgebra.runptr[], TableAlgebra.postptr[] = run, post
     end

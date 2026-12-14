@@ -1,4 +1,5 @@
 using Test, DataFrames, TableAlgebra
+using Statistics: quantile
 
 @testset "Single-table summaries" begin
     plan = TableAlgebra.plan(:(summarise(rows = n(), total = sum(x), average = mean(x),
@@ -98,40 +99,37 @@ end
     @test only(filtered.s) === Int64(0)
 end
 
-@testset "Checked sum fallback for older native libraries" begin
+@testset "Exact sums in filtered and mixed summaries" begin
     d = DataFrame(k=["b", "a", "b", "b"], x=[2^53, 3, 1, missing], keep=[1, 1, 1, 0])
-    previous = TableAlgebra.native_integer_sum[]
-    TableAlgebra.native_integer_sum[] = false
-    try
-        kept = @dplyr view(d, :, :) |> filter(keep > 0) |> group_by(k) |>
-            summarise(s=sum(x), rows=n())
-        @test kept == DataFrame(k=["a", "b"], s=[3, 2^53 + 1], rows=UInt32[1, 2])
-        ranked = @dplyr d |> group_by(k) |> summarise(s=sum(x, na_rm=true)) |>
-            filter(s > 2) |> arrange(desc(s))
-        @test ranked == DataFrame(k=["b", "a"], s=[2^53 + 1, 3])
-        @test ismissing(only((@dplyr d |> summarise(s=sum(x))).s))
-        @test_throws OverflowError @dplyr DataFrame(k=[1, 1], x=[typemax(Int64), 1]) |>
-            group_by(k) |> summarise(s=sum(x))
+    kept = @dplyr view(d, :, :) |> filter(keep > 0) |> group_by(k) |>
+        summarise(s=sum(x), rows=n())
+    @test kept == DataFrame(k=["a", "b"], s=[3, 2^53 + 1], rows=UInt32[1, 2])
+    ranked = @dplyr d |> group_by(k) |> summarise(s=sum(x, na_rm=true)) |>
+        filter(s > 2) |> arrange(desc(s))
+    @test ranked == DataFrame(k=["b", "a"], s=[2^53 + 1, 3])
+    @test ismissing(only((@dplyr d |> summarise(s=sum(x))).s))
+    @test_throws OverflowError @dplyr DataFrame(k=[1, 1], x=[typemax(Int64), 1]) |>
+        group_by(k) |> summarise(s=sum(x))
 
-        # Switching the integer sum to Julia must not change native float accumulation.
-        mixed = DataFrame(x=ones(Int, 128), y=[1e16, 1.0, -1e16, zeros(125)...])
-        ref = @dplyr summarise(mixed, f=sum(y))
-        @test (@dplyr summarise(mixed, f=sum(y), s=sum(x))) == DataFrame(f=ref.f, s=[128])
-        mixed.keep = trues(128)
-        filtered = @dplyr mixed |> filter(keep > 0) |> summarise(f=sum(y), s=sum(x))
-        @test filtered == DataFrame(f=ref.f, s=[128])
-        mixed.k = [fill(-0.0, 127); 0.0]
-        ref = @dplyr mixed |> group_by(k) |> summarise(f=sum(y))
-        @test isequal((@dplyr mixed |> group_by(k) |> summarise(f=sum(y), s=sum(x))),
-                      DataFrame(k=ref.k, f=ref.f, s=[128]))
-    finally
-        TableAlgebra.native_integer_sum[] = previous
-    end
+    # Adding an integer sum must not change native float accumulation.
+    mixed = DataFrame(x=ones(Int, 128), y=[1e16, 1.0, -1e16, zeros(125)...])
+    ref = @dplyr summarise(mixed, f=sum(y))
+    @test (@dplyr summarise(mixed, f=sum(y), s=sum(x))) == DataFrame(f=ref.f, s=[128])
+    mixed.keep = ones(Int, 128)
+    filtered = @dplyr mixed |> filter(keep > 0) |> summarise(f=sum(y), s=sum(x))
+    @test filtered == DataFrame(f=ref.f, s=[128])
+    mixed.k = [fill(-0.0, 127); 0.0]
+    ref = @dplyr mixed |> group_by(k) |> summarise(f=sum(y))
+    @test isequal((@dplyr mixed |> group_by(k) |> summarise(f=sum(y), s=sum(x))),
+                  DataFrame(k=ref.k, f=ref.f, s=[128]))
 end
 
 @testset "Julia-only whole-column reductions" begin
     d = DataFrame(x=[2^53, 1])
+    p = TableAlgebra.plan(:(summarise(total=sum(x), high=maximum(x), rows=n())))
     out = @dplyr julia_only=true d summarise(total=sum(x), high=maximum(x), rows=n())
+    @test TableAlgebra.run_julia(d, p...) == out
+    @test TableAlgebra.run_plan(d, p...; native=false) == out
     @test out == DataFrame(total=[2^53 + 1], high=[Float64(2^53)], rows=UInt32[2])
     @test eltype(out.total) === Int64
     @test_throws OverflowError @dplyr julia_only=true DataFrame(x=[typemax(Int64), 1]) summarise(s=sum(x))
@@ -148,8 +146,8 @@ end
     d = DataFrame(k=[-1, 0, 1, -1, -1], x=[hi, 2, 4, 1, -1])
     p = TableAlgebra.plan(:(group_by(k); summarise(s=sum(x))))
     # Exercise the executor directly so a silent fallback cannot pass this test.
-    @test TableAlgebra.run_julia_post(d, p) == DataFrame(k=[-1, 0, 1], s=[hi, 2, 4])
-    @test_throws OverflowError TableAlgebra.run_julia_post(d[1:4, :], p)
+    @test TableAlgebra.run_julia(d, p...) == DataFrame(k=[-1, 0, 1], s=[hi, 2, 4])
+    @test_throws OverflowError TableAlgebra.run_julia(d[1:4, :], p...)
     @test (@dplyr julia_only=true d |> group_by(k) |> summarise(rows=n())).rows == UInt32[3, 1, 1]
     cutoff = 2^53 + 1
     out = @dplyr julia_only=true d |> filter(x >= 1) |> filter(k >= 0) |>
@@ -157,17 +155,42 @@ end
     @test out == DataFrame(k=[1, 0], s=[4, 2])
     empty = @dplyr julia_only=true d |> filter(k > 3) |> group_by(k) |> summarise(s=sum(x))
     @test isempty(empty.s) && eltype(empty.s) === Int64
-    @test TableAlgebra.run_julia_post(d[1:0, :], p) == empty
+    @test TableAlgebra.run_julia(d[1:0, :], p...) == empty
 
     # The span itself may exceed Int64. Neither sparse nor nullable data use dense slots.
     sparse = DataFrame(k=[hi, typemin(Int64)], x=[3, 2])
-    @test isnothing(TableAlgebra.dense_groups(sparse.k, sparse.x, nothing, p.steps[2].op, p.outputs))
+    @test isnothing(TableAlgebra.dense_reduction(sparse, p..., nothing))
     @test isnothing(TableAlgebra.dense_bounds([hi, typemin(Int64), hi]))
-    @test TableAlgebra.run_julia_post(sparse, p) == DataFrame(k=sort(sparse.k), s=[2, 3])
+    @test TableAlgebra.run_julia(sparse, p...) == DataFrame(k=sort(sparse.k), s=[2, 3])
     @test (@dplyr julia_only=true sparse |> group_by(k) |> summarise(s=sum(x))).s == [2, 3]
     missing_x = DataFrame(k=[1, 1], x=[3, missing])
-    @test ismissing(only(TableAlgebra.run_julia_post(missing_x, p).s))
+    @test ismissing(only(TableAlgebra.run_julia(missing_x, p...).s))
     @test (@dplyr julia_only=true missing_x |> group_by(k) |> summarise(s=sum(x, na_rm=true))).s == [3]
+end
+
+@testset "Shared dense integer accumulator" begin
+    hi = typemax(Int64)
+    d = DataFrame(k=[2, 0, 2, 2], x=[hi, 4, 1, -1])
+    p = TableAlgebra.plan(:(group_by(k); summarise(rows=n(), m=mean(x), s=sum(x))))
+    out = TableAlgebra.dense_reduction(d, p..., nothing)
+    @test out == DataFrame(k=[0, 2], rows=UInt32[1, 3], m=[4., Float64(hi) / 3], s=[4, hi])
+    @test eltype.(eachcol(out)) == [Int64, UInt32, Float64, Int64]
+    @test_throws OverflowError TableAlgebra.dense_reduction(d, p..., d.x .> 0)
+    @test TableAlgebra.dense_reduction(d, p..., falses(4)) == out[1:0, :]
+
+    extrema = TableAlgebra.plan(:(group_by(k); summarise(low=minimum(x), rows=n())))
+    @test TableAlgebra.dense_reduction(d, extrema..., nothing) ==
+        DataFrame(k=[0, 2], low=[4., -1.], rows=UInt32[1, 3])
+
+    # The sum may exceed Int64 when only the mean and count are requested.
+    got = @dplyr julia_only=true d |> filter(x > 0) |> group_by(k) |>
+        summarise(m=mean(x), rows=n()) |> filter(rows > 1) |> arrange(m)
+    @test got == DataFrame(k=[2], m=[2.0^62], rows=UInt32[2])
+    for query in (:(group_by(k); summarise(m=mean(x), s=sum(k))),
+                  :(group_by(k); summarise(m=mean(x), s=maximum(x))),
+                  :(group_by(k, x); summarise(rows=n())))
+        @test isnothing(TableAlgebra.dense_reduction(d, TableAlgebra.plan(query)..., nothing))
+    end
 end
 
 @testset "Julia-only grouped reduction semantics" begin
@@ -192,12 +215,12 @@ end
     d = DataFrame(k=[2, 1, 1, 1, 1, 1], label=[missing, "b", "a", "b", "a", "b"],
                   x=[missing, hi, 2^53, 1, 1, -1])
     p = TableAlgebra.plan(:(group_by(k, label); summarise(total=sum(x), rows=n())))
-    out = TableAlgebra.run_julia_post(d, p)
+    out = TableAlgebra.run_julia(d, p...)
     @test isequal(out, DataFrame(k=[1, 1, 2], label=["a", "b", missing],
                                  total=[2^53 + 1, hi, missing], rows=UInt32[2, 3, 1]))
     @test eltype(out.total) === Union{Missing,Int64}
     @test eltype(out.rows) === UInt32
-    @test_throws OverflowError TableAlgebra.run_julia_post(d[1:5, :], p)
+    @test_throws OverflowError TableAlgebra.run_julia(d[1:5, :], p...)
 
     got = @dplyr julia_only=true d |> group_by(label) |>
         summarise(s=sum(x, na_rm=true), m=mean(x, na_rm=true), rows=n()) |>
@@ -216,9 +239,54 @@ end
     values = DataFrame(x=[1e16, 2., -1e16, 1., 3., NaN], k=[2, 1, 2, 2, 1, 1],
                        valid=[1, 1, 1, 1, missing, 1])
     p = TableAlgebra.plan(:(filter(valid > 0); filter(x < 1e17); group_by(k); summarise(s=sum(x))))
-    @test TableAlgebra.run_julia_post(values, p) == DataFrame(k=[1, 2], s=[2., 1.])
+    @test TableAlgebra.run_julia(values, p...) == DataFrame(k=[1, 2], s=[2., 1.])
     @test (@dplyr julia_only=true values |> filter(k > 2) |> group_by(k) |>
         summarise(s=sum(x), rows=n())) == DataFrame(k=Int[], s=Float64[], rows=UInt32[])
+end
+
+@testset "Grouped extrema with scalar callbacks" begin
+    expected = DataFrame(k=[1, 2], lo=[20., 50.], hi=[40., 50.], p90=[38., 50.], rows=UInt32[2, 1])
+    for x in ([50, 20, 40], [50., 20., 40.])
+        d = DataFrame(k=[2, 1, 1], x=x)
+        got = @dplyr d |> group_by(k) |>
+            summarise(lo=minimum(x), hi=maximum(x), p90=quantile(x, 0.9), rows=n())
+        pure = @dplyr julia_only=true d |> group_by(k) |>
+            summarise(lo=minimum(x), hi=maximum(x), p90=quantile(x, 0.9), rows=n())
+        for out in (got, pure)
+            @test isequal(out, expected)
+            @test eltype.(eachcol(out)) == eltype.(eachcol(expected))
+        end
+    end
+
+    # Callbacks run in output order, then key order, without probing a group twice.
+    calls = Tuple{Int,Int}[]
+    record(x, id) = (push!(calls, (id, first(x))); first(x))
+    d = DataFrame(k=[2, 1, 1], x=[50, 20, 40])
+    out = @dplyr d |> group_by(k) |>
+        summarise(a=record(x, 1), hi=maximum(x), lo=minimum(x), b=record(x, 2), rows=n())
+    @test calls == [(1, 20), (1, 50), (2, 20), (2, 50)]
+    @test out == DataFrame(k=[1, 2], a=[20, 50], hi=[40., 50.], lo=[20., 50.], b=[20, 50], rows=UInt32[2, 1])
+
+    zeros = DataFrame(k=[-0., 0.], x=[-0., 0.])
+    signed = @dplyr zeros |> group_by(k) |>
+        summarise(lo=minimum(x), hi=maximum(x), p90=quantile(x, 0.9), rows=n())
+    @test isequal(signed, DataFrame(k=[-0.], lo=[-0.], hi=[0.], p90=[0.], rows=UInt32[2]))
+
+    exact = DataFrame(k=[1, 1, 1], x=[2^53, 1, -2^53])
+    stats(d) = @dplyr d |> group_by(k) |> summarise(m=mean(x), s=sum(x), head=first(x))
+    @test stats(exact) == DataFrame(k=[1], m=[1/3], s=[1], head=[2^53])
+    @test_throws OverflowError stats(DataFrame(k=[1, 1], x=[typemax(Int64), 1]))
+    @test ismissing(only(stats(DataFrame(k=[1, 1], x=[1, missing])).m))
+
+    d = DataFrame(k=[1, 1], x=[1, 2])
+    replace_x(k) = (d[!, :x] = [1, missing]; first(k))
+    changed = @dplyr d |> group_by(k) |> summarise(t=replace_x(k), lo=minimum(x), hi=maximum(x))
+    @test ismissing(only(changed.lo)) && ismissing(only(changed.hi))
+
+    labeled = DataFrame(k=[1, 1], x=[1, 2])
+    colmetadata!(labeled, :x, "label", "value"; style=:note)
+    result = @dplyr labeled |> group_by(k) |> summarise(x=minimum(x), hi=maximum(x), t=first(k))
+    @test colmetadata(result, :x, "label") == "value"
 end
 
 @testset "Scalar summaries over fresh and external groups" begin
@@ -249,7 +317,7 @@ end
     expanded = macroexpand(@__MODULE__, :(@dplyr df |> group_by(fleet) |> summarise(rows = n()) |> arrange(rows)))
     has_ref(x, ref) = x === ref
     has_ref(x::Expr, ref) = any(a -> has_ref(a, ref), x.args)
-    @test has_ref(expanded, GlobalRef(TableAlgebra, :_run))
+    @test has_ref(expanded, GlobalRef(TableAlgebra, :run_plan))
     @test !has_ref(expanded, GlobalRef(TableAlgebra, :group_table))
 
     # A Julia callback can appear on either side of the native summary.

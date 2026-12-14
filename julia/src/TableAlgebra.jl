@@ -4,7 +4,7 @@ using Base.BinaryPlatforms: HostPlatform
 using DataFrames: AbstractDataFrame, DataFrame, Not, groupby, groupindices, nrow, select!, transform!
 using Dates: Date, DateTime
 using LazyArtifacts
-using Libdl: dlext, dlopen, dlsym, dlsym_e
+using Libdl: dlext, dlopen, dlclose, dlsym, dlsym_e
 using PrecompileTools: @compile_workload
 
 export @dplyr, group_key
@@ -19,9 +19,17 @@ end
 struct Step
     op::UInt32
     column::UInt32
-    integer::Int64
-    real::Float64
+    value::UInt64
+
+    Step(op::Integer, column::Integer=0, value::UInt64=UInt64(0)) = new(op, column, value)
 end
+
+Step(op::Integer, column::Integer, value::Union{Signed,Bool}) = Step(op, column, reinterpret(UInt64, Int64(value)))
+Step(op::Integer, column::Integer, value::Float64) = Step(op, column, reinterpret(UInt64, value))
+
+step_int(s::Step) = reinterpret(Int64, s.value)
+step_float(s::Step) = reinterpret(Float64, s.value)
+
 
 include("plan.jl")
 include("expressions.jl")
@@ -43,9 +51,9 @@ include("text_columns.jl")
 include("inspect.jl")
 include("nest.jl")
 
+const ABI_VERSION = UInt32(3)
 const runptr = Ref{Ptr{Cvoid}}(C_NULL)
 const postptr = Ref{Ptr{Cvoid}}(C_NULL)
-const native_integer_sum = Ref(false)
 const freeptr = Ref{Ptr{Cvoid}}(C_NULL)
 const rankptr = Ref{Ptr{Cvoid}}(C_NULL)
 
@@ -60,11 +68,20 @@ function __init__()
     end
     isempty(path) && return  # DPLYR_JL_LIBRARY="" skips native loading for Julia-only use.
     lib = dlopen(path)
-    runptr[] = dlsym(lib, :dj_run)
-    postptr[] = dlsym_e(lib, :dj_run_v2)
-    native_integer_sum[] = dlsym_e(lib, :dj_integer_sum) != C_NULL
-    freeptr[] = dlsym(lib, :dj_free_error)
-    rankptr[] = dlsym_e(lib, :dj_rank_strings)  # Older bundles can still use Julia ranks.
+    try
+        version = dlsym_e(lib, :dplyr_abi_version)
+        version != C_NULL || error("missing dplyr_abi_version at $path; rebuild with julia julia/deps/compile.jl")
+        abi = ccall(version, UInt32, ())
+        abi == ABI_VERSION || error("incompatible dplyr ABI at $path: expected $ABI_VERSION, got $abi")
+        entry = dlsym(lib, :dplyr_run)
+        free = dlsym(lib, :dplyr_free_error)
+        rankptr[] = dlsym(lib, :dplyr_rank_strings)
+        freeptr[] = free
+        runptr[] = postptr[] = entry
+    catch
+        dlclose(lib)
+        rethrow()
+    end
 end
 
 function numeric(v, ::Type{T}, roots, kind) where T
@@ -219,8 +236,8 @@ function key_candidates(df, names, steps)
     # A positive finite Float64 `>` comparison is identical to the native R-style
     # filter (NaNs never pass). Leave other predicates and numeric types to Rust.
     s.op in (0, 6) || return nothing
-    cutoff = s.op == 0 ? Float64(s.integer) : s.real
-    0 < cutoff < Inf && (s.op != 0 || cutoff == s.integer) || return nothing
+    cutoff = s.op == 0 ? Float64(step_int(s)) : step_float(s)
+    0 < cutoff < Inf && (s.op != 0 || cutoff == step_int(s)) || return nothing
     v = df[!, names[s.column+1]]
     v isa Vector{Float64} || return nothing
     any(step -> step.op == 12 && plain_string(df[!, names[step.column+1]]), steps) || return nothing
@@ -312,9 +329,10 @@ function receive(ctx, i, kind, data, n, valid, offset)::Cint
     end
 end
 
-function run_native(df::AbstractDataFrame, names, steps, outputs, entry=runptr[])
+function run_native(df::AbstractDataFrame, names, steps, outputs)
+    entry = last(steps).op >= 18 ? postptr[] : runptr[]
     entry == C_NULL && error("native execution disabled; use @dplyr julia_only=true or set DPLYR_JL_LIBRARY and restart Julia")
-    needs_julia_sum(df, names, steps) && return legacy_summary(df, names, steps, outputs)
+
     inputs = Input[]
     roots = Any[]
     out = Output(Vector{AbstractVector}(undef, length(outputs)), Any[nothing for _ in outputs], nothing)

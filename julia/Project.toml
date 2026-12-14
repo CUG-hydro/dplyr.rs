@@ -1,6 +1,6 @@
 name = "TableAlgebra"
 uuid = "59a14857-bdb0-47ff-aa35-ba98a829a82b"
-version = "0.1.1"
+version = "0.1.2"
 
 [deps]
 DataAPI = "9a962f9c-6df0-11e9-0e5d-c546b8b5ee8a"
