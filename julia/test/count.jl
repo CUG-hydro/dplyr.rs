@@ -40,6 +40,20 @@ end
     @test count_rows(df, Symbol[], [:g]; sort=true) == DataFrame(g=[3, 1, 2, 4], n=[3, 2, 2, 2])
 end
 
+@testset "compact mixed count keys" begin
+    lo = typemin(Int64)
+    df = DataFrame(k=["b", "a", "b", "a", "a", "b"],
+                   j=lo .+ [2, 2, 0, 2, 2, 2], w=[4, 2, -2, 5, -7, -1])
+    labels = [:k, :j]
+    @test !isnothing(dplyr.count_codes(df, labels))
+    @test (@dplyr df count(k, j; wt=w)) == DataFrame(k=["a", "b", "b"], j=[lo+2, lo, lo+2], n=[0, -2, 3])
+    @test (@dplyr julia_only=true df count(j, k; wt=w, sort=true)) ==
+        DataFrame(j=[lo+2, lo+2, lo], k=["b", "a", "b"], n=[3, 0, -2])
+    df.j[1] = typemax(Int64)
+    @test isnothing(dplyr.count_codes(df, labels))
+    @test (@dplyr df count(k, j; wt=w)).n == [0, -2, -1, 4]
+end
+
 @testset "count categorical groups with drop=false" begin
     df = DataFrame(f=categorical(["b", "b", missing]; levels=["b", "c", "a"]),
                    g=["b", missing, "a"], w=[2.0, NaN, missing])

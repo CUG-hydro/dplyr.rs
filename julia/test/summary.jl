@@ -24,7 +24,7 @@ using Test, DataFrames, dplyr
     got = @dplyr summarize(df; peak = maximum(rate, na_rm = true), total = sum(volume),
                            count = n(), lo = minimum(volume), rows = n())
     @test propertynames(got) == [:peak, :total, :count, :lo, :rows]
-    @test Tuple(only(got)) === (1.5, 9.0, UInt32(3), 2.0, UInt32(3))
+    @test Tuple(only(got)) === (1.5, Int64(9), UInt32(3), 2.0, UInt32(3))
     @test (@dplyr view(df, [3, 1], :) |> summarize(total = sum(volume))).total == [6.0]
     @test (@dplyr groupby(df, :key) summarize(total = sum(volume))).total == [3.0, 6.0]
     @test (@dplyr df summarize(total = sum(volume), by = key)).total == [6.0, 3.0]
@@ -43,18 +43,182 @@ end
 
 @testset "Integer reduction exactness guard" begin
     # 4 | 3 exceeds 5 even though both inputs are valid.
-    @test dplyr.integer_reduction(Int64[4, -3], UInt32(15), Int64(5)) === 1.0
+    @test dplyr.integer_reduction(Int64[4, -3], UInt32(14), Int64(5)) === 0.5
     for n in (1, 31, 256, 1001)
         bound = (Int64(1) << 53) ÷ n
         x = fill(-bound, n)
-        total(v) = dplyr.integer_reduction(v, UInt32(15), bound)
-        @test total(x) === Float64(-bound * n)
+        total(v) = dplyr.integer_reduction(v, UInt32(14), bound)
+        @test total(x) === Float64(-bound * n) / n
         @test total(view(x, n:-1:1)) === total(x)
         for outside in (bound + 1, -bound - 1, typemin(Int64), typemax(Int64))
             x[end] = outside
             @test isnothing(total(x))
         end
     end
+end
+
+@testset "Exact Int64 sums" begin
+    total(d) = @dplyr d summarise(s=sum(x))
+    grouped(d) = @dplyr d |> group_by(k) |> summarise(s=sum(x))
+    omit(d) = @dplyr d |> group_by(k) |> summarise(s=sum(x, na_rm=true))
+    lo, hi = typemin(Int64), typemax(Int64)
+    for (x, expected) in (([2^53, 1], 2^53 + 1), ([hi, 1, -1], hi), ([lo, -1, 1], lo))
+        d = DataFrame(k=ones(Int, length(x)), x=x)
+        @test only(total(d).s) === expected
+        @test only(grouped(d).s) === expected
+        @test only(omit(d).s) === expected
+    end
+    for x in ([hi, 1], [lo, -1])
+        d = DataFrame(k=[1, 1], x=x)
+        @test_throws OverflowError total(d)
+        @test_throws OverflowError grouped(d)
+        push!(d, (1, missing); promote=true)
+        @test ismissing(only(grouped(d).s))
+        @test_throws OverflowError omit(d)
+    end
+    d = DataFrame(k=[2, 1, 1, 3], x=Union{Missing,Int64}[missing, 4, missing, 0])
+    @test isequal(grouped(d).s, [missing, missing, 0])
+    @test omit(d).s == [4, 0, 0]
+    @test eltype(omit(d).s) === Int64
+    @test only(total(d[1:0, :]).s) === Int64(0)
+    @test isempty(grouped(d[1:0, :]).s)
+    big = DataFrame(k=[1, 2, 3], x=[2^53 + 1, 2^53, 2^53 - 1])
+    got = @dplyr big |> group_by(k) |> summarise(s=sum(x)) |>
+        filter(s >= 9007199254740992) |> arrange(s)
+    @test got.k == [2, 1] && got.s == Int64[2^53, 2^53 + 1]
+    mixed = DataFrame(k=[1, 1, 2, 2], j=[1, 1, 0, 0], y=[1., 2., 3., 4.],
+                      x=Union{Missing,Int64}[hi, missing, lo, 1])
+    result = @dplyr mixed |> group_by(k, j) |>
+        summarise(raw=sum(x), clean=sum(x, na_rm=true), f=sum(y), avg=mean(y), rows=n())
+    @test isequal(result.raw, [missing, lo + 1])
+    @test result.clean == [hi, lo + 1]
+    @test eltype(result.clean) === Int64 && eltype(result.f) === Float64
+    @test result.f == [3., 7.] && result.avg == [1.5, 3.5] && result.rows == [2, 2]
+    filtered = @dplyr mixed |> filter(y > 4) |> summarise(s=sum(x))
+    @test only(filtered.s) === Int64(0)
+end
+
+@testset "Checked sum fallback for older native libraries" begin
+    d = DataFrame(k=["b", "a", "b", "b"], x=[2^53, 3, 1, missing], keep=[1, 1, 1, 0])
+    previous = dplyr.native_integer_sum[]
+    dplyr.native_integer_sum[] = false
+    try
+        kept = @dplyr view(d, :, :) |> filter(keep > 0) |> group_by(k) |>
+            summarise(s=sum(x), rows=n())
+        @test kept == DataFrame(k=["a", "b"], s=[3, 2^53 + 1], rows=UInt32[1, 2])
+        ranked = @dplyr d |> group_by(k) |> summarise(s=sum(x, na_rm=true)) |>
+            filter(s > 2) |> arrange(desc(s))
+        @test ranked == DataFrame(k=["b", "a"], s=[2^53 + 1, 3])
+        @test ismissing(only((@dplyr d |> summarise(s=sum(x))).s))
+        @test_throws OverflowError @dplyr DataFrame(k=[1, 1], x=[typemax(Int64), 1]) |>
+            group_by(k) |> summarise(s=sum(x))
+
+        # Switching the integer sum to Julia must not change native float accumulation.
+        mixed = DataFrame(x=ones(Int, 128), y=[1e16, 1.0, -1e16, zeros(125)...])
+        ref = @dplyr summarise(mixed, f=sum(y))
+        @test (@dplyr summarise(mixed, f=sum(y), s=sum(x))) == DataFrame(f=ref.f, s=[128])
+        mixed.keep = trues(128)
+        filtered = @dplyr mixed |> filter(keep > 0) |> summarise(f=sum(y), s=sum(x))
+        @test filtered == DataFrame(f=ref.f, s=[128])
+        mixed.k = [fill(-0.0, 127); 0.0]
+        ref = @dplyr mixed |> group_by(k) |> summarise(f=sum(y))
+        @test isequal((@dplyr mixed |> group_by(k) |> summarise(f=sum(y), s=sum(x))),
+                      DataFrame(k=ref.k, f=ref.f, s=[128]))
+    finally
+        dplyr.native_integer_sum[] = previous
+    end
+end
+
+@testset "Julia-only whole-column reductions" begin
+    d = DataFrame(x=[2^53, 1])
+    out = @dplyr julia_only=true d summarise(total=sum(x), high=maximum(x), rows=n())
+    @test out == DataFrame(total=[2^53 + 1], high=[Float64(2^53)], rows=UInt32[2])
+    @test eltype(out.total) === Int64
+    @test_throws OverflowError @dplyr julia_only=true DataFrame(x=[typemax(Int64), 1]) summarise(s=sum(x))
+    nullable = DataFrame(x=[1, missing, 2])
+    @test (@dplyr julia_only=true nullable summarise(s=sum(x, na_rm=true))).s == [3]
+    @test (@dplyr julia_only=true groupby(d, :x) summarise(s=sum(x))).s == sort(d.x)
+    let sum = length
+        @test (@dplyr julia_only=true d summarise(s=sum(x))).s == [2]
+    end
+end
+
+@testset "Julia-only dense integer groups" begin
+    hi = typemax(Int64)
+    d = DataFrame(k=[-1, 0, 1, -1, -1], x=[hi, 2, 4, 1, -1])
+    p = dplyr.plan(:(group_by(k); summarise(s=sum(x))))
+    # Exercise the executor directly so a silent fallback cannot pass this test.
+    @test dplyr.run_julia_post(d, p) == DataFrame(k=[-1, 0, 1], s=[hi, 2, 4])
+    @test_throws OverflowError dplyr.run_julia_post(d[1:4, :], p)
+    @test (@dplyr julia_only=true d |> group_by(k) |> summarise(rows=n())).rows == UInt32[3, 1, 1]
+    cutoff = 2^53 + 1
+    out = @dplyr julia_only=true d |> filter(x >= 1) |> filter(k >= 0) |>
+        group_by(k) |> summarise(s=sum(x)) |> filter(s < !!cutoff) |> arrange(desc(s), k)
+    @test out == DataFrame(k=[1, 0], s=[4, 2])
+    empty = @dplyr julia_only=true d |> filter(k > 3) |> group_by(k) |> summarise(s=sum(x))
+    @test isempty(empty.s) && eltype(empty.s) === Int64
+    @test dplyr.run_julia_post(d[1:0, :], p) == empty
+
+    # The span itself may exceed Int64. Neither sparse nor nullable data use dense slots.
+    sparse = DataFrame(k=[hi, typemin(Int64)], x=[3, 2])
+    @test isnothing(dplyr.dense_groups(sparse.k, sparse.x, nothing, p.steps[2].op, p.outputs))
+    @test isnothing(dplyr.dense_bounds([hi, typemin(Int64), hi]))
+    @test dplyr.run_julia_post(sparse, p) == DataFrame(k=sort(sparse.k), s=[2, 3])
+    @test (@dplyr julia_only=true sparse |> group_by(k) |> summarise(s=sum(x))).s == [2, 3]
+    missing_x = DataFrame(k=[1, 1], x=[3, missing])
+    @test ismissing(only(dplyr.run_julia_post(missing_x, p).s))
+    @test (@dplyr julia_only=true missing_x |> group_by(k) |> summarise(s=sum(x, na_rm=true))).s == [3]
+end
+
+@testset "Julia-only grouped reduction semantics" begin
+    d = DataFrame(k=[1, 1, 1], x=[2^53, 1, -2^53])
+    single = @dplyr julia_only=true d |> group_by(k) |> summarise(m=mean(x))
+    shared = @dplyr julia_only=true d |> group_by(k) |> summarise(m=mean(x), rows=n())
+    @test only(single.m) === 1/3
+    @test single.m == shared.m
+    d[!, :x] = [2^53, 1, missing]
+    @test ismissing(only((@dplyr julia_only=true d |> group_by(k) |> summarise(m=mean(x))).m))
+    @test only((@dplyr julia_only=true d |> group_by(k) |> summarise(m=mean(x, na_rm=true))).m) === 2.0^52
+
+    zero_keys = DataFrame(k=[-0.0, 0.0], x=[1, 2])
+    native = @dplyr zero_keys |> group_by(k) |> summarise(rows=n(), total=sum(x))
+    pure = @dplyr julia_only=true zero_keys |> group_by(k) |> summarise(rows=n(), total=sum(x))
+    @test isequal(native, pure)
+    @test isequal(pure, DataFrame(k=[-0.0], rows=UInt32[2], total=[3]))
+end
+
+@testset "Julia-only shared group partition" begin
+    hi = typemax(Int64)
+    d = DataFrame(k=[2, 1, 1, 1, 1, 1], label=[missing, "b", "a", "b", "a", "b"],
+                  x=[missing, hi, 2^53, 1, 1, -1])
+    p = dplyr.plan(:(group_by(k, label); summarise(total=sum(x), rows=n())))
+    out = dplyr.run_julia_post(d, p)
+    @test isequal(out, DataFrame(k=[1, 1, 2], label=["a", "b", missing],
+                                 total=[2^53 + 1, hi, missing], rows=UInt32[2, 3, 1]))
+    @test eltype(out.total) === Union{Missing,Int64}
+    @test eltype(out.rows) === UInt32
+    @test_throws OverflowError dplyr.run_julia_post(d[1:5, :], p)
+
+    got = @dplyr julia_only=true d |> group_by(label) |>
+        summarise(s=sum(x, na_rm=true), m=mean(x, na_rm=true), rows=n()) |>
+        filter(rows >= 2) |> arrange(desc(s))
+    @test got.label == ["b", "a"]
+    @test got.s == [hi, 2^53 + 1]
+    @test got.m == [Float64(hi) / 3, 2.0^52]
+
+    # The final sort must retain key order on ties, not first appearance.
+    tied = DataFrame(k=["b", missing, "a", "c"], x=[2^53 + 1, 2^53 + 1, 2^53 + 1, 2^53])
+    kept = @dplyr julia_only=true tied |> group_by(k) |> summarise(s=sum(x), rows=n()) |>
+        filter(s >= 9007199254740993) |> arrange(rows)
+    @test isequal(kept.k, ["a", "b", missing])
+
+    # Filters can introduce inputs before the keys. Sum each group in input order.
+    values = DataFrame(x=[1e16, 2., -1e16, 1., 3., NaN], k=[2, 1, 2, 2, 1, 1],
+                       valid=[1, 1, 1, 1, missing, 1])
+    p = dplyr.plan(:(filter(valid > 0); filter(x < 1e17); group_by(k); summarise(s=sum(x))))
+    @test dplyr.run_julia_post(values, p) == DataFrame(k=[1, 2], s=[2., 1.])
+    @test (@dplyr julia_only=true values |> filter(k > 2) |> group_by(k) |>
+        summarise(s=sum(x), rows=n())) == DataFrame(k=Int[], s=Float64[], rows=UInt32[])
 end
 
 @testset "Scalar summaries over fresh and external groups" begin

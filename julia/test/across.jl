@@ -76,7 +76,24 @@ end
     fixed = DataFrame(a=fill("é\0", 3), b=["b", "a", "b"], x=[2, 3, 5], _group=zeros(3))
     result = totals(fixed)
     @test result == DataFrame(a=fill("é\0", 2), b=["a", "b"], x=[3., 7.], rows=UInt32[1, 2])
-    @test eltype(result.rows) === UInt32 && eltype(result.x) === Float64
+    @test eltype(result.rows) === UInt32 && eltype(result.x) === Int64
+    @test (@dplyr julia_only=true fixed |> group_by(a, b) |> summarise(across(x, sum), rows=n())) == result
+    wide = DataFrame(a=["a", "a"], b=["b", "b"], x=[2^53, 1])
+    @test only(totals(wide).x) === Int64(2^53 + 1)
+    @test eltype(totals(wide[1:0, :]).x) === Int64
+    wide.x .= typemax(Int64)
+    @test_throws OverflowError totals(wide)
+    # Dense ranges may have gaps and start at either limit of Int64.
+    summarize_cols(d) = @dplyr julia_only=true d |> group_by(k) |>
+        summarise(across(c(x, y), sum), rows=n())
+    for lo in (typemin(Int64), typemax(Int64) - 2)
+        hi = lo + 2
+        d = DataFrame(k=[hi, lo, hi, hi], x=[2^53, missing, 1, 0], y=[1e16, 3., -1e16, 1.])
+        got = summarize_cols(d)
+        expected = DataFrame(k=[lo, hi], x=[missing, 2^53 + 1], y=[3., 1.], rows=UInt32[1, 3])
+        @test isequal(got, expected)
+        @test eltype(got.x) === Union{Missing,Int64}
+    end
     # Variable field lengths must not merge tuples with identical concatenations.
     varying = DataFrame(a=["ab", "a"], b=["c", "bc"], x=[2, 5])
     @test totals(varying) == DataFrame(a=["a", "ab"], b=["bc", "c"], x=[5., 2.], rows=UInt32[1, 1])

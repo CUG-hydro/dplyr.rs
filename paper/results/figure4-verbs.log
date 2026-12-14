@@ -1,0 +1,69 @@
+100,000 rows; median of 3 cold and 21 warm samples.
+| Case | Engine | First execution (ms) | Warm (ms) | Peak cold RSS (MiB) |
+| --- | --- | ---: | ---: | ---: |
+mutate: all five results match.
+| mutate | R dplyr | 2.829 | 0.357 | 104.8 |
+| mutate | TidierData.jl | 870.394 | 0.133 | 400.6 |
+| mutate | dplyr.jl | 7.093 | 0.220 | 427.4 |
+| mutate | dplyr.jl (pure) | 6.714 | 0.293 | 425.2 |
+| mutate | DataFramesMeta.jl | 389.234 | 0.204 | 386.1 |
+across: all five results match.
+| across | R dplyr | 9.998 | 2.389 | 109.4 |
+| across | TidierData.jl | 1847.130 | 0.934 | 447.0 |
+| across | dplyr.jl | 1.149 | 0.509 | 425.3 |
+| across | dplyr.jl (pure) | 1.214 | 0.540 | 423.9 |
+| across | DataFramesMeta.jl | 775.413 | 1.739 | 391.7 |
+select: all five results match.
+| select | R dplyr | 3.407 | 0.234 | 104.2 |
+| select | TidierData.jl | 576.724 | 0.170 | 388.5 |
+| select | dplyr.jl | 0.563 | 0.171 | 425.8 |
+| select | dplyr.jl (pure) | 0.596 | 0.199 | 424.1 |
+| select | DataFramesMeta.jl | 252.359 | 0.128 | 379.8 |
+summarize: all five results match.
+| summarize | R dplyr | 3.020 | 0.267 | 104.5 |
+| summarize | TidierData.jl | 879.749 | 0.013 | 399.5 |
+| summarize | dplyr.jl | 0.529 | 0.012 | 423.4 |
+| summarize | dplyr.jl (pure) | 0.676 | 0.010 | 422.3 |
+| summarize | DataFramesMeta.jl | 336.480 | 0.014 | 383.2 |
+rename: all five results match.
+| rename | R dplyr | 3.106 | 0.219 | 104.2 |
+| rename | TidierData.jl | 541.777 | 0.182 | 386.1 |
+| rename | dplyr.jl | 4.125 | 0.103 | 426.7 |
+| rename | dplyr.jl (pure) | 3.937 | 0.221 | 425.2 |
+| rename | DataFramesMeta.jl | 145.688 | 0.124 | 367.2 |
+arrange: all five results match.
+| arrange | R dplyr | 4.793 | 1.468 | 107.5 |
+| arrange | TidierData.jl | 894.569 | 7.938 | 430.9 |
+| arrange | dplyr.jl | 6.315 | 0.689 | 426.5 |
+| arrange | dplyr.jl (pure) | 6.135 | 0.671 | 425.7 |
+| arrange | DataFramesMeta.jl | 622.609 | 7.866 | 414.9 |
+relocate: all five results match.
+| relocate | R dplyr | 2.909 | 0.190 | 104.0 |
+| relocate | TidierData.jl | 394.170 | 0.159 | 375.9 |
+| relocate | dplyr.jl | 0.605 | 0.128 | 427.3 |
+| relocate | dplyr.jl (pure) | 4.255 | 0.230 | 424.6 |
+| relocate | DataFramesMeta.jl | 238.807 | 0.171 | 381.0 |
+count: all five results match.
+| count | R dplyr | 8.126 | 2.837 | 108.8 |
+| count | TidierData.jl | 2737.874 | 1.178 | 470.7 |
+| count | dplyr.jl | 0.915 | 0.358 | 425.0 |
+| count | dplyr.jl (pure) | 0.971 | 0.352 | 424.0 |
+| count | DataFramesMeta.jl | 990.684 | 1.051 | 448.4 |
+group_by: all five results match.
+| group_by | R dplyr | 4.574 | 1.446 | 106.9 |
+| group_by | TidierData.jl | 962.877 | 1.133 | 429.7 |
+| group_by | dplyr.jl | 1.768 | 0.935 | 425.8 |
+| group_by | dplyr.jl (pure) | 1.511 | 0.930 | 424.5 |
+| group_by | DataFramesMeta.jl | 484.112 | 0.927 | 425.6 |
+left_join: all five results match.
+| left_join | R dplyr | 5.473 | 2.763 | 113.3 |
+| left_join | TidierData.jl | 1278.217 | 2.330 | 434.3 |
+| left_join | dplyr.jl | 2.279 | 1.528 | 431.6 |
+| left_join | dplyr.jl (pure) | 2.062 | 1.545 | 430.3 |
+| left_join | DataFramesMeta.jl | 679.377 | 1.786 | 410.5 |
+bind_rows: all five results match.
+| bind_rows | R dplyr | 1.032 | 0.568 | 106.3 |
+| bind_rows | TidierData.jl | 127.154 | 0.427 | 365.8 |
+| bind_rows | dplyr.jl | 4.101 | 0.177 | 427.0 |
+| bind_rows | dplyr.jl (pure) | 4.053 | 0.147 | 425.1 |
+| bind_rows | DataFramesMeta.jl | 74.292 | 0.187 | 362.3 |

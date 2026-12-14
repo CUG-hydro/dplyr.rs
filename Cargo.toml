@@ -7,6 +7,9 @@ license = "MIT"
 repository = "https://github.com/CUG-hydro/dplyr.rs"
 readme = "README.md"
 
+[features]
+julia-internal = []
+
 [dependencies]
 dplyr-macros = { path = "crates/macros", version = "0.1.0" }
 polars = { version = "=0.55.2", default-features = false, features = ["lazy", "semi_anti_join", "fmt", "cum_agg", "diff", "strings", "dtype-date", "dtype-datetime", "temporal", "concat_str"] }

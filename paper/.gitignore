@@ -1,3 +1,16 @@
-data/*
-!data/queries.csv
-results
+# Keep only the public Figure 4 assets and explicitly tracked paper files.
+/*
+!/.gitignore
+!/README.md
+!/references.bib
+!/verbs.svg
+!/code/
+/code/*
+!/code/figure4.py
+!/data/
+/data/*
+!/data/queries.csv
+!/results/
+/results/*
+!/results/figure4-verbs.log
+!/results/figure4-workflows.log

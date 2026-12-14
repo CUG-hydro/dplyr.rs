@@ -1,11 +1,6 @@
 using DataFrames, Statistics
 
-engine, workload, mode, path, reps = ARGS
-if engine == "dplyr"
-    using dplyr
-else
-    using TidierData
-end
+include("engine.jl")
 
 # The fixture writer emits only unquoted codes, numbers and NA.
 function read_fixture(path)
@@ -72,7 +67,38 @@ function huber_slope(temperature::AbstractVector{Float64}, y::AbstractVector{Flo
     error("Huber fit did not converge")
 end
 
-code = if workload == "inventory"
+code = if engine == "meta"
+    queries = (
+        species = """@chain d begin
+            groupby(:species; sort=true)
+            @combine(:rows = length(:height), :height = mean(skipmissing(:height)))
+            @subset(:rows .> 1)
+            sort!([order(:rows; rev=true), :species])
+        end""",
+        hurricanes = """@chain d begin
+            groupby([:year, :name]; sort=true)
+            @combine(:peak = maximum(:wind), :low = minimum(:pressure))
+            @subset(:peak .>= 96)
+            sort!([:year, order(:peak; rev=true), :name])
+        end""",
+        annual_peaks = """let peaks = @combine(groupby(d, :year; sort=true), :peak = maximum(:wind))
+            @chain d begin
+                innerjoin(peaks; on=:year)
+                @subset(:wind .== :peak)
+                @select(:year, :name, :peak)
+                unique!
+                sort!([order(:peak; rev=true), :year, :name])
+            end
+        end""",
+        strong_winds = """@chain d begin
+            @rename(:wind_kt = :wind)
+            @subset(:wind_kt .>= 64)
+            @select(:year, :name, :wind_kt)
+        end""",
+        huber = """@combine(groupby(d, :store; sort=true), :slope = huber_slope(:temperature, :sales))""",
+    )
+    queries[Symbol(workload)]
+elseif workload == "inventory"
     engine == "dplyr" ? """inventory_table(@dplyr d |> group_by(sku) |>
         summarise(policy = inventory_policy(demand)))""" :
         """inventory_table(sort!(@chain(d, @group_by(sku),
@@ -192,6 +218,7 @@ else
                     @ungroup()), [:carrier, :origin])"""
 end
 
+code = query_source(code)
 t = time_ns()
 out = Core.eval(Main, Meta.parse(code))
 first = (time_ns() - t) / 1e9

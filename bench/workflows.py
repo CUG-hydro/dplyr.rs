@@ -34,12 +34,18 @@ def result(cmd, path):
     return header, [tuple(map(cell, header, row)) for row in rows]
 
 
-def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41):
+def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41, dataframes_meta=False):
     label = label or workload
     r = ["Rscript", "--vanilla", HERE / "workflows.R", workload]
     julia = [*JULIA, HERE / "workflows.jl"]
     commands = [r, [*julia, "tidier", workload], [*julia, "dplyr", workload]]
     names = ["R dplyr", "TidierData.jl", "dplyr.jl"]
+    if workload in EXAMPLES or workload == "huber":
+        commands.append([*julia, "pure", workload])
+        names.append("dplyr.jl (pure)")
+    if dataframes_meta:
+        commands.append([*julia, "meta", workload])
+        names.append("DataFramesMeta.jl")
     if baseline:
         commands.append([*JULIA, f"--project={baseline}", HERE / "workflows.jl", "dplyr", workload])
         names.append("dplyr.jl (baseline)")
@@ -117,7 +123,10 @@ if __name__ == "__main__":
     parser.add_argument("--fixtures", type=Path, help="directory containing the selected datasets as CSV")
     parser.add_argument("--baseline-project", type=Path, help="also compare a previous Julia package environment")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the five figure cases")
     args = parser.parse_args()
+    if args.dataframes_meta and args.case not in ("examples", *EXAMPLES, "huber"):
+        parser.error("--dataframes-meta requires --case examples, huber, or one of the four example names")
     if min(args.reps, *args.flight_copies) < 1:
         parser.error("reps and copy counts must be positive")
     if args.baseline_project and not (args.baseline_project / "Project.toml").is_file():
@@ -140,7 +149,8 @@ if __name__ == "__main__":
         if reps:
             print("| 数据 | 实现 | 首次执行（ms） | 稳定执行（ms） | 进程峰值 RSS（MiB） |", flush=True)
         if args.case == "huber":
-            measure("huber", fixtures / "sales.csv", reps, baseline=args.baseline_project)
+            measure("huber", fixtures / "sales.csv", reps, baseline=args.baseline_project,
+                    dataframes_meta=args.dataframes_meta)
         if args.case == "inventory":
             measure("inventory", fixtures / "demand.bin", reps,
                     baseline=args.baseline_project, warm_reps=15)
@@ -151,7 +161,8 @@ if __name__ == "__main__":
         flights = fixtures / "flights.csv"
         for case, dataset in EXAMPLES.items():
             if args.case in ("all", "examples", case):
-                measure(case, fixtures / f"{dataset}.csv", reps, baseline=args.baseline_project)
+                measure(case, fixtures / f"{dataset}.csv", reps, baseline=args.baseline_project,
+                        dataframes_meta=args.dataframes_meta)
         if args.case in ("all", "flights"):
             for copies in args.flight_copies:
                 path = flights

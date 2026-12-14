@@ -1,11 +1,6 @@
 using DataFrames
 
-engine, workload, mode, path, reps = ARGS
-if engine == "dplyr"
-    using dplyr
-else
-    using TidierData
-end
+include("engine.jl")
 
 # The synthetic fixture contains only unquoted site codes and integers.
 function read_fixture(path)
@@ -65,6 +60,20 @@ queries = if engine == "dplyr"
         bind_rows = "@dplyr d bind_rows(extra)",
         bind_union = "@dplyr d bind_rows(extra)",
     )
+elseif engine == "meta"
+    (
+        mutate = "@transform(d, :total = :x + :y)",
+        across = "@combine(groupby(d, :site; sort=true), :x_sum = sum(:x), :y_sum = sum(:y))",
+        select = "@select(d, :y, :site, :x)",
+        summarize = "@combine(d, :total = sum(:x))",
+        rename = "@rename(d, :station = :site, :score = :y)",
+        arrange = "@orderby(d, :x, :y)",
+        relocate = "@select(d, :w, Not(:w))",
+        count = "@combine(groupby(d, [:site, :batch]; sort=true), :n = sum(:w))",
+        group_by = "groupby(d, [:site, :batch]; sort=true)",
+        left_join = "leftjoin(d, sites; on=:site, order=:left)",
+        bind_rows = "vcat(d, extra; cols=:union)",
+    )
 else
     # TidierData groups in encounter order. Match R's key order in the timed queries.
     (
@@ -114,7 +123,7 @@ elseif workload == "bind_union"
 elseif workload == "bind_rows"
     extra = d[1:min(1000, nrow(d)), :]
 end
-code = queries[Symbol(workload)]
+code = query_source(queries[Symbol(workload)])
 if mode == "warm"
     @eval query(d) = $(Meta.parse(code))
     warm(query, d, parse(Int, reps))

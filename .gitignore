@@ -4,4 +4,4 @@
 __pycache__/
 
 *.pdf
-paper
+*.log

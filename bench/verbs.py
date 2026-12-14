@@ -10,14 +10,15 @@ from statistics import median
 
 from run import HERE, JULIA, once, output
 
-CASES = ("mutate", "across", "select", "summarize", "rename", "arrange", "relocate",
-         "count", "group_by", "left_join", "bind_rows",
-         "mutate_nested", "mutate_grouped", "mutate_mixed", "bind_union",
+FIGURE_CASES = ("mutate", "across", "select", "summarize", "rename", "arrange", "relocate",
+                "count", "group_by", "left_join", "bind_rows")
+CASES = (*FIGURE_CASES, "mutate_nested", "mutate_grouped", "mutate_mixed", "bind_union",
          "summarize_multi", "arrange_mixed", "relocate_after")
 ENGINES = {
     "R dplyr": ["Rscript", "--vanilla", HERE / "verbs.R"],
     "TidierData.jl": [*JULIA, HERE / "verbs.jl", "tidier"],
-    "Julia @dplyr": [*JULIA, HERE / "verbs.jl", "dplyr"],
+    "dplyr.jl": [*JULIA, HERE / "verbs.jl", "dplyr"],
+    "dplyr.jl (pure)": [*JULIA, HERE / "verbs.jl", "pure"],
 }
 
 
@@ -55,12 +56,16 @@ def result(cmd, path, case):
 
 
 def measure(case, path, args):
-    commands = [[*cmd, case] for cmd in ENGINES.values()]
+    engines = ENGINES.copy()
+    if args.dataframes_meta:
+        engines["DataFramesMeta.jl"] = [*JULIA, HERE / "verbs.jl", "meta"]
+    commands = [[*cmd, case] for cmd in engines.values()]
     expected = result(commands[0], path, case)
-    for name, cmd in zip(list(ENGINES)[1:], commands[1:]):
+    for name, cmd in zip(list(engines)[1:], commands[1:]):
         got = result(cmd, path, case)
         assert got == expected, (case, name, "output or grouping differs from R dplyr")
-    print(f"{case}: all three results match.", flush=True)
+    count = "five" if args.dataframes_meta else "four"
+    print(f"{case}: all {count} results match.", flush=True)
     if args.verify_only:
         return
 
@@ -69,7 +74,7 @@ def measure(case, path, args):
         for i in range(len(commands)):
             j = (rep + i) % len(commands)
             samples[j].append(once(commands[j], path))
-    for name, cmd, runs in zip(ENGINES, commands, samples):
+    for name, cmd, runs in zip(engines, commands, samples):
         _, cold, rss = zip(*runs)
         warm = list(map(float, output(cmd, "warm", path, args.warm_reps).splitlines()))
         assert len(warm) == args.warm_reps
@@ -88,9 +93,13 @@ if __name__ == "__main__":
     parser.add_argument("--reps", type=int, default=7, help="fresh processes per engine and case")
     parser.add_argument("--warm-reps", type=int, default=41, help="calls after one untimed warmup")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the 11 figure cases")
     args = parser.parse_args()
     if min(args.rows, args.reps, args.warm_reps) < 1:
         parser.error("rows and rep counts must be positive")
+    cases = FIGURE_CASES if args.dataframes_meta else CASES
+    if args.case != "all" and args.case not in cases:
+        parser.error("--dataframes-meta is only supported for the 11 figure cases")
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "verbs.csv"
         fixture(path, args.rows)
@@ -99,5 +108,5 @@ if __name__ == "__main__":
                   f"and {args.warm_reps} warm samples.")
             print("| Case | Engine | First execution (ms) | Warm (ms) | Peak cold RSS (MiB) |",
                   "| --- | --- | ---: | ---: | ---: |", sep="\n", flush=True)
-        for case in CASES if args.case == "all" else (args.case,):
+        for case in cases if args.case == "all" else (args.case,):
             measure(case, path, args)

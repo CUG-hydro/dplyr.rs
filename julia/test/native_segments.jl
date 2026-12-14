@@ -33,7 +33,8 @@ end
             @test above(df, 2).k == [2, 1]
             @test above(df, 3.5).k == [2]
             @test above(df, 12).k == Int[]
-            expected = [[12, 15, 18, 30], [12, 15, 24, 30], [12, 15, 18, 30]]
+            # Floating thresholds on integer totals use Julia's mixed-type comparison.
+            expected = [[12, 15, 18, 30], [12, 15, 18, 30]]
             @test segments == (entry == C_NULL ? [] : expected)
             empty!(segments)
 
@@ -41,7 +42,7 @@ end
                 out = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
                     filter(total > !!lo) |> filter(total < !!hi) |> arrange(k)
                 @test out.k == [1]
-                @test segments == (entry == C_NULL ? [] : [[12, 15, 18, 26, 30]])
+                @test isempty(segments)
             end
             empty!(segments)
             for (keys, level, expected) in (
@@ -87,7 +88,10 @@ end
             empty!(segments)
             @test above(df, [3, 11, 1]).k == [2, 3]
             @test above(df, missing).k == Int[]
+            @test isempty(segments)
             @test above(df, 2^53 + 1).k == Int[]
+            @test segments == (entry == C_NULL ? [] : [[12, 15, 18, 30]])
+            empty!(segments)
             let level = 3, (>) = (a, b) -> a < b
                 out = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
                     filter(total > !!level) |> arrange(k)
@@ -174,6 +178,35 @@ end
     finally
         dplyr.postptr[] = native[]
     end
+end
+
+@testset "julia_only is local to one query" begin
+    df = DataFrame(k=[2, 1, 2], x=[2^53, 3, 1])
+    limit = 3
+    run, post = dplyr.runptr[], dplyr.postptr[]
+    native[] = run
+    countedptr = @cfunction(counted, Ptr{Cchar}, (Ptr{dplyr.Input}, Csize_t, Csize_t, Ptr{dplyr.Step}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid}))
+    empty!(segments)
+    try
+        dplyr.runptr[] = dplyr.postptr[] = countedptr
+        out = @dplyr julia_only=true df |> group_by(k) |> summarise(total=sum(x)) |>
+            filter(total > !!limit) |> arrange(desc(total))
+        @test out == DataFrame(k=[2], total=[2^53 + 1])
+        @test eltype(out.total) === Int64
+        grouped = @dplyr julia_only=true df begin
+            mutate(y = identity(x))
+            group_by(k)
+            summarise(across(y, sum), rows = n())
+        end
+        @test grouped == DataFrame(k=[1, 2], y=[3, 2^53 + 1], rows=UInt32[1, 2])
+        @test (@dplyr julia_only=true summarise(df; s=sum(x), by=nothing)).s == [2^53 + 4]
+        @test isempty(segments)
+        @test (@dplyr julia_only=false df |> group_by(k) |> summarise(s=sum(x))).s == [3, 2^53 + 1]
+        @test segments == [[12, 15]]
+    finally
+        dplyr.runptr[], dplyr.postptr[] = run, post
+    end
+    @test_throws ArgumentError macroexpand(@__MODULE__, :(@dplyr julia_only=1 df summarise(s=sum(x))))
 end
 
 end
