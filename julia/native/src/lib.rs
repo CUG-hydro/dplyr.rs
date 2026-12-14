@@ -4,6 +4,7 @@ use polars::prelude::*;
 use std::ffi::{c_char, c_void, CString};
 use std::{panic, ptr, slice};
 
+mod integer;
 mod post;
 mod rank;
 #[cfg(test)]
@@ -85,7 +86,7 @@ fn query(mut data: DataFrame, steps: &[Step]) -> PolarsResult<DataFrame> {
     if let Some(key) = key {
         data.with_column(key)?;
     }
-    let mut frame = Frame::new(data);
+    let mut frame = Frame::new(data.clone());
     let mut keys = Vec::new();
     let mut summaries = Vec::new();
     for step in steps {
@@ -113,7 +114,7 @@ fn query(mut data: DataFrame, steps: &[Step]) -> PolarsResult<DataFrame> {
             }
             13 => dplyr::n(),
             14 => dplyr::mean(x, step.integer != 0),
-            15 => dplyr::sum(x, step.integer != 0),
+            15 => integer::sum(&data, &name, step.integer != 0)?,
             16 => dplyr::min(x, step.integer != 0),
             17 => dplyr::max(x, step.integer != 0),
             _ => polars_bail!(ComputeError: "unknown query operation"),
@@ -194,6 +195,10 @@ unsafe extern "C" fn dj_run(
 ) -> *mut c_char {
     dj_run_v2(inputs, width, rows, steps, count, ctx, emit)
 }
+
+// Older libraries silently convert integer sums to Float64.
+#[no_mangle]
+extern "C" fn dj_integer_sum() {}
 
 // Probe this symbol before sending post-summary steps. Their columns index
 // [group keys..., summaries...] rather than the input table.

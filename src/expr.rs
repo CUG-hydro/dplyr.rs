@@ -230,6 +230,18 @@ fn summarise(x: RExpr, na_rm: bool, operation: Summary) -> RExpr {
     result
 }
 
+// The Julia bridge supplies a scalar reduction over one borrowed input column.
+#[cfg(feature = "julia-internal")]
+#[doc(hidden)]
+pub fn __julia_aggregate(
+    name: &str,
+    reduce: impl Fn(Expr) -> Expr + Send + Sync + 'static,
+) -> RExpr {
+    let mut result = col(name).map(move |x, _| Ok(reduce(x)));
+    result.scalar = true;
+    result
+}
+
 pub fn sum(x: RExpr, na_rm: bool) -> RExpr {
     summarise(x, na_rm, Summary::Sum)
 }

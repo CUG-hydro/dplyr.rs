@@ -49,12 +49,12 @@ is_by_arg(arg) = Meta.isexpr(arg, :kw, 2) && first(arg.args) === :by
 has_local_by(call) = Meta.isexpr(call, :call) && first(call.args) in (:filter, :mutate, :transmute, :summarise) &&
                      any(is_by_arg, ordered_args(call))
 
-function local_by_expr(table, verb, args)
+function local_by_expr(table, verb, args; native=true)
     options = filter(is_by_arg, args)
     length(options) == 1 || throw(ArgumentError("repeated by option in $verb"))
     by = only(options).args[2]
     args = filter(!is_by_arg, args)
-    by === :nothing && return table_query(table, [Expr(:call, verb, args...)])
+    by === :nothing && return table_query(table, [Expr(:call, verb, args...)]; native)
     selectors = Meta.isexpr(by, :tuple) || Meta.isexpr(by, :vect) ? by.args :
                 is_call(by, :c) ? by.args[2:end] : (by,)
     specs = selection_specs(selectors, verb)
@@ -70,13 +70,13 @@ function local_by_expr(table, verb, args)
 end
 
 # Rebind the table once per verb: callers may supply an expression, not just a variable.
-function table_query(input, calls; post=true)
+function table_query(input, calls; native=true, post=true)
     table = gensym(:table)
     body = Expr(:block)
     i = 1
     while i <= length(calls)
         if post
-            segment = post_query(table, calls, i)
+            segment = post_query(table, calls, i; native)
             if !isnothing(segment)
                 step, i = segment
                 push!(body.args, :($table = $step))
@@ -86,7 +86,8 @@ function table_query(input, calls; post=true)
         call = calls[i]
         i += 1
         # Group directly in Rust, even between Julia verbs; unsupported summaries stay in Julia.
-        if is_call(call, :group_by) && i <= length(calls) && is_call(calls[i], :summarise) && !has_local_by(calls[i])
+        if native && is_call(call, :group_by) && i <= length(calls) &&
+           is_call(calls[i], :summarise) && !has_local_by(calls[i])
             summary = try
                 native_query(:(plain_table($table)), Expr(:block, call, calls[i]))
             catch err
@@ -105,7 +106,7 @@ function table_query(input, calls; post=true)
         Meta.isexpr(call, :call) || throw(ArgumentError("expected a table verb: $call"))
         verb, args = first(call.args), ordered_args(call)
         step = if has_local_by(call)
-            local_by_expr(table, verb, args)
+            local_by_expr(table, verb, args; native)
         elseif verb in (:group_by, :count, :tally)
             group_expr(table, verb, args)
         elseif verb === :ungroup && isempty(args)
@@ -142,7 +143,7 @@ function table_query(input, calls; post=true)
         elseif verb === :filter
             table_filter_expr(table, call, args)
         elseif verb === :transmute || needs_table_transform(verb, args)
-            result = across_expr(:(plain_table($table)), :(group_keys($table)), verb, args)
+            result = across_expr(:(plain_table($table)), :(group_keys($table)), verb, args; native)
             verb === :summarise ? result : :(regroup_like($result, $table))
         elseif verb === :mutate
             mutations = map(mutation, args)
@@ -152,13 +153,22 @@ function table_query(input, calls; post=true)
         elseif verb === :summarise
             try
                 p = plan(call)
-                fallback = across_expr(:(plain_table($table)), :(group_keys($table)), verb, args)
-                :($(plan_bindings((call,))) ? table_summary($table, $(QuoteNode(p))) : $fallback)
+                fallback = across_expr(:(plain_table($table)), :(group_keys($table)), verb, args; native)
+                guard = plan_bindings((call,))
+                if native
+                    :($guard ? table_summary($table, $(QuoteNode(p))) : $fallback)
+                else
+                    # Share the integer kernel, never the native fallback in _run.
+                    :(let result = $guard && $table isa AbstractDataFrame ?
+                            dense_summary($table, $(QuoteNode(p))...) : nothing
+                          result === nothing ? $fallback : result
+                      end)
+                end
             catch err
                 err isa ArgumentError || rethrow()
                 fresh = i > 2 && reusable_groups(calls[i-2], args)
                 source = fresh ? table : :(plain_table($table))
-                across_expr(source, :(group_keys($table)), verb, args)
+                across_expr(source, :(group_keys($table)), verb, args; native)
             end
         else
             throw(ArgumentError("unsupported table verb: $call"))

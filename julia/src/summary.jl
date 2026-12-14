@@ -1,6 +1,40 @@
+# Even the longest Julia vector of Int64 fits in an Int128 accumulator.
+function integer_total(x, na_rm)
+    total = Int128(0)
+    count = length(x)
+    for v in x
+        if ismissing(v)
+            na_rm || return nothing
+            count -= 1
+        else
+            total += v
+        end
+    end
+    total, count
+end
+
+function integer_sum(x, na_rm)
+    result = integer_total(x, na_rm)
+    isnothing(result) ? missing : checked_sum(first(result))
+end
+
+integer_mean(total::Int128, count::Integer) = Float64(total) / count
+
+function integer_mean(x::AbstractVector, na_rm::Bool)
+    result = integer_total(x, na_rm)
+    isnothing(result) ? missing : integer_mean(result...)
+end
+
+function checked_sum(total::Int128)
+    typemin(Int64) <= total <= typemax(Int64) || throw(OverflowError("Int64 sum overflow"))
+    Int64(total)
+end
+
 function integer_reduction(x::StridedVector{Int64}, op::UInt32, bound::Int64)
     op == 16 && return isempty(x) ? Inf : Float64(minimum(x))
     op == 17 && return isempty(x) ? -Inf : Float64(maximum(x))
+    # Only the mean must also be exact after promotion to Float64.
+    op == 15 && (bound = typemax(Int64) ÷ max(1, length(x)))
     # Bitwise OR bounds every magnitude, including abs(typemin(Int64)) as unsigned.
     bits = UInt64(0)
     acc = Int64(0)
@@ -12,10 +46,11 @@ function integer_reduction(x::StridedVector{Int64}, op::UInt32, bound::Int64)
     if bits > bound
         # The bound can be loose. Check before using the possibly wrapped sum.
         lo, hi = extrema(x)
-        -bound <= lo && hi <= bound || return nothing
+        if lo < -bound || hi > bound
+            return op == 15 ? integer_sum(x, false) : nothing
+        end
     end
-    total = Float64(acc)
-    op == 15 ? total : total / length(x)
+    op == 15 ? acc : Float64(acc) / length(x)
 end
 
 function dense_summary(df, inputs, steps, outputs)
@@ -34,7 +69,7 @@ function dense_summary(df, inputs, steps, outputs)
             x = df[!, inputs[s.column + 1]]::StridedVector{Int64}
             value = integer_reduction(x, s.op, bound)
             isnothing(value) && return nothing
-            Float64[value]
+            [value]
         end
     end
     DataFrame(columns, outputs; copycols=false)
@@ -62,7 +97,8 @@ function post_supported(df::DataFrame, p, ranked)
             s.op < 12 && !exact_filter(T, s.op < 6, s.integer) && return false
         else
             i = Int(s.column) + 1
-            op = p.steps[first_output + i - 1].op
+            output = p.steps[first_output + i - 1]
+            op = output.op
             if op == 12
                 T = eltype(df[!, p.outputs[i]])
                 # A rank for missing sorts last only in ascending order.
@@ -70,6 +106,8 @@ function post_supported(df::DataFrame, p, ranked)
                     return false
                 end
                 T = Base.nonmissingtype(T)
+            elseif op == 15
+                T = Base.nonmissingtype(eltype(df[!, p.inputs[output.column+1]]))
             else
                 T = op == 13 ? UInt32 : Float64
             end
@@ -125,8 +163,7 @@ function bind_ranks(df, p, ranked)
 end
 
 # Never mutate the macro's shared template or evaluate user expressions here.
-function run_bound_post(df, p, bounds...)
-    df isa DataFrame || return nothing
+function bind_post(p, bounds)
     steps = isempty(bounds) ? p.steps : copy(p.steps)
     ranked = nothing
     for (i, value) in bounds
@@ -142,10 +179,78 @@ function run_bound_post(df, p, bounds...)
             return nothing
         end
     end
-    plan = (; p.inputs, steps, p.outputs)
+    (; p.inputs, steps, p.outputs), ranked
+end
+
+is_integer_sum(df, inputs, s) = s.op == 15 &&
+    Base.nonmissingtype(eltype(df[!, inputs[s.column + 1]])) === Int64
+
+needs_julia_sum(df, inputs, steps) = !native_integer_sum[] &&
+    any(s -> is_integer_sum(df, inputs, s), steps)
+
+function julia_summary(df, inputs, steps, outputs)
+    keys = Symbol[]
+    mutations = Mutation[]
+    for (i, s) in enumerate(steps)
+        if s.op == 12
+            push!(keys, outputs[i])
+        elseif s.op == 13
+            push!(mutations, Mutation(outputs[i], Symbol[], nothing, false))
+        else
+            f = AcrossReduction(reductions[s.op - 13], !iszero(s.integer))
+            push!(mutations, Mutation(outputs[i], [inputs[s.column + 1]], f, false))
+        end
+    end
+    summarise_mutations(df, keys, mutations, false, false)
+end
+
+# Old artifacts round Int64 sums to Float64. Keep their other reductions intact.
+function legacy_summary(df, inputs, steps, outputs)
+    first_output = findfirst(s -> s.op >= 12, steps)
+    if first_output > 1
+        keep = trues(nrow(df))
+        for s in @view steps[1:first_output-1]
+            step_filter!(keep, df[!, inputs[s.column + 1]], s)
+        end
+        df = view(df, keep, :)
+    end
+    summary = @view steps[first_output:end]
+    sums = [is_integer_sum(df, inputs, s) for s in summary]
+    any(i -> summary[i].op > 13 && !sums[i], eachindex(sums)) ||
+        return julia_summary(df, inputs, summary, outputs)
+
+    # Keep output positions with counts in the sum slots. Do not send unused inputs.
+    columns = unique(s.column for (i, s) in enumerate(summary) if !sums[i] && s.op != 13)
+    native = [sums[i] || s.op == 13 ? Step(13, 0, 0, 0) :
+              Step(s.op, findfirst(==(s.column), columns) - 1, s.integer, s.real)
+              for (i, s) in enumerate(summary)]
+    out = run_native(df, inputs[columns .+ 1], native, outputs)
+    keys = outputs[1:count(s -> s.op == 12, summary)]
+    checked = copy(sums)
+    checked[1:length(keys)] .= true
+    exact = julia_summary(df, inputs, summary[checked], outputs[checked])
+    rows = if isempty(keys)
+        Colon()
+    else
+        key(row) = map(x -> distinct_negative_zero(x) ? zero(x) : x, Tuple(row))
+        index = Dict(key(row) => i for (i, row) in enumerate(eachrow(exact[!, keys])))
+        [index[key(row)] for row in eachrow(out[!, keys])]
+    end
+    for name in outputs[sums]
+        out[!, name] = exact[rows, name]
+    end
+    out
+end
+
+function run_bound_post(df, p, bounds...)
+    df isa DataFrame || return nothing
+    needs_julia_sum(df, p.inputs, p.steps) && return nothing
+    bound = bind_post(p, bounds)
+    isnothing(bound) && return nothing
+    plan, ranked = bound
     post_supported(df, plan, ranked) || return nothing
     data = isnothing(ranked) ? df : bind_ranks(df, plan, ranked)
-    run_native(data, p.inputs, steps, p.outputs, postptr[])
+    run_native(data, p.inputs, plan.steps, p.outputs, postptr[])
 end
 
 function _run(df::AbstractDataFrame, inputs, steps, outputs)

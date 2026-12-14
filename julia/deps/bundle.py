@@ -18,7 +18,7 @@ library = root / "target" / "julia" / name
 (bundle / "deps").mkdir(parents=True)
 path = shutil.copy2(library, bundle / "deps" / f"libdplyr_jl{library.suffix}")
 lib = ctypes.CDLL(str(path.resolve()))
-for symbol in ("dj_run", "dj_run_v2", "dj_rank_strings", "dj_free_error"):
+for symbol in ("dj_run", "dj_run_v2", "dj_rank_strings", "dj_integer_sum", "dj_free_error"):
     getattr(lib, symbol)
 
 for file in ("Project.toml", "Artifacts.toml", "README.md"):

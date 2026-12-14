@@ -57,13 +57,88 @@ function expand_count_rows(observed, by, target, domains, z)
     out
 end
 
-# Integer sums are order-independent. Accumulate in input order without building group views.
-function integer_counts(df, groups, by, target, weight::Vector{Int})
-    rows = zeros(Int, length(groups))
-    totals = zeros(Int, length(groups))
-    for (row, id) in enumerate(groupindices(groups))
+count_key(x::Int64, ::Val{0}) = x
+
+function count_key(x::String, ::Val{W}) where W
+    code = Int64(0)
+    @inbounds for i in 1:W
+        code = (code << 8) | codeunit(x, i)
+    end
+    code
+end
+
+count_key_width(col::Vector{Int64}) = Val(0)
+count_key_width(col::Vector{String}) = Val(ncodeunits(first(col)))
+
+count_bounds(col::Vector{Int64}, capacity) = dense_bounds(col, capacity)
+count_bounds(col, capacity) = nothing
+
+function count_bounds(col::Vector{String}, capacity)
+    width = ncodeunits(first(col))
+    width <= 7 ? count_bounds(col, capacity, Val(width)) : nothing
+end
+
+function count_bounds(col::Vector{String}, capacity, width::Val{W}) where W
+    lo = hi = count_key(first(col), width)
+    # Reject sparse or variable-width keys before allocating row codes.
+    for s in col
+        ncodeunits(s) == W || return nothing
+        code = count_key(s, width)
+        lo, hi = min(lo, code), max(hi, code)
+        hi - lo < capacity || return nothing
+    end
+    lo, Int(hi - lo + 1)
+end
+
+# Encode compact keys as mixed-radix indices in lexicographic order.
+function count_codes(df, by)
+    n = nrow(df)
+    n > 0 || return nothing
+    parts = Tuple{Union{Vector{Int64},Vector{String}},Int64,Int}[]
+    span = 1
+    for k in by
+        col = df[!, k]
+        bounds = count_bounds(col, n ÷ span)
+        isnothing(bounds) && return nothing
+        lo, width = bounds
+        push!(parts, (col, lo, width))
+        span *= width
+    end
+    codes = zeros(Int64, n)
+    for (col, lo, width) in parts
+        append_count_codes!(codes, col, lo, width, count_key_width(col))
+    end
+    codes, span
+end
+
+function append_count_codes!(codes, col, lo, width, bytes)
+    @inbounds for i in eachindex(codes, col)
+        codes[i] = codes[i] * width + (count_key(col[i], bytes) - lo)
+    end
+end
+
+# Integer sums are order-independent. Accumulate without building group views.
+function count_by_id(ids, lo, span, weight)
+    rows = zeros(Int, span)
+    totals = zeros(Int, span)
+    @inbounds for row in eachindex(ids, weight)
+        id = ids[row] - lo + 1
         iszero(rows[id]) && (rows[id] = row)
         totals[id] += weight[row]
+    end
+    rows, totals
+end
+
+function integer_counts(df, by, target, weight::Vector{Int}, expand)
+    dense = !expand && df isa DataFrame ? count_codes(df, by) : nothing
+    rows, totals = if isnothing(dense)
+        groups = groupby(df, by; sort=!expand)
+        count_by_id(groupindices(groups), 1, length(groups), weight)
+    else
+        ids, span = dense
+        rows, totals = count_by_id(ids, 0, span, weight)
+        used = findall(!iszero, rows)
+        rows[used], totals[used]
     end
     out = gather_rows(df, rows, by)
     out[!, target] = totals
@@ -89,10 +164,10 @@ function count_rows(df::AbstractDataFrame, keys::Vector{Symbol}, added::Vector{S
     domains = drop ? nothing : [count_domain(df[!, k]) for k in by]
     expand = !isnothing(domains) && any(!isnothing, domains)
     target = name in by ? gensym(name) : name
-    groups = groupby(df, by; sort=!expand)
     out = if weight isa Vector{Int}
-        integer_counts(df, groups, by, target, weight)
+        integer_counts(df, by, target, weight, expand)
     else
+        groups = groupby(df, by; sort=!expand)
         tally = isnothing(wt) ? nrow => target : wt => (v -> count_weight(v, z)) => target
         combine(groups, tally)
     end

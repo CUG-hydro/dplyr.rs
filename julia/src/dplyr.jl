@@ -45,6 +45,7 @@ include("nest.jl")
 
 const runptr = Ref{Ptr{Cvoid}}(C_NULL)
 const postptr = Ref{Ptr{Cvoid}}(C_NULL)
+const native_integer_sum = Ref(false)
 const freeptr = Ref{Ptr{Cvoid}}(C_NULL)
 const rankptr = Ref{Ptr{Cvoid}}(C_NULL)
 
@@ -57,9 +58,11 @@ function __init__()
         root = @artifact_str("dplyr", HostPlatform())
         joinpath(root, "dplyr-jl", "deps", name)
     end
+    isempty(path) && return  # DPLYR_JL_LIBRARY="" skips native loading for Julia-only use.
     lib = dlopen(path)
     runptr[] = dlsym(lib, :dj_run)
     postptr[] = dlsym_e(lib, :dj_run_v2)
+    native_integer_sum[] = dlsym_e(lib, :dj_integer_sum) != C_NULL
     freeptr[] = dlsym(lib, :dj_free_error)
     rankptr[] = dlsym_e(lib, :dj_rank_strings)  # Older bundles can still use Julia ranks.
 end
@@ -310,6 +313,8 @@ function receive(ctx, i, kind, data, n, valid, offset)::Cint
 end
 
 function run_native(df::AbstractDataFrame, names, steps, outputs, entry=runptr[])
+    entry == C_NULL && error("native execution disabled; use @dplyr julia_only=true or set DPLYR_JL_LIBRARY and restart Julia")
+    needs_julia_sum(df, names, steps) && return legacy_summary(df, names, steps, outputs)
     inputs = Input[]
     roots = Any[]
     out = Output(Vector{AbstractVector}(undef, length(outputs)), Any[nothing for _ in outputs], nothing)
@@ -331,7 +336,10 @@ function run_native(df::AbstractDataFrame, names, steps, outputs, entry=runptr[]
     end
     if err != C_NULL
         try
-            isnothing(out.error) ? error(unsafe_string(err)) : throw(out.error)
+            isnothing(out.error) || throw(out.error)
+            message = unsafe_string(err)
+            occursin("Int64 sum overflow", message) && throw(OverflowError(message))
+            error(message)
         finally
             ccall(freeptr[], Cvoid, (Ptr{Cchar},), err)
         end

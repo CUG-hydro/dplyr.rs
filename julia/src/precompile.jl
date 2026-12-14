@@ -1,9 +1,13 @@
 # Cache the planner and executor independently of query names or arity.
 @compile_workload begin
     precompile(findlast, (Function, Vector{Any}))
+    # Cache keyword dispatch for the Julia-only planner, without any query.
+    table_query(esc(:df), Any[]; native=false)
+    table_query(:df, Any[]; native=false, post=false)
     macroexpand(@__MODULE__, :(@dplyr summarize(df; m = mean(a), s = sum(b, na_rm = true), n = n())))
     df = DataFrame(a=[1, 2], b=[3, 4])
     p = plan(:(summarise(m = mean(a), s = sum(b), n = n())))
+    precompile(run_julia_post, (DataFrame, typeof(p)))
     precompile(run_bound_post, (DataFrame, typeof(p)))
     for T in (Int64, Float64, Bool, String, Date, DateTime)
         precompile(run_bound_post, (DataFrame, typeof(p), Tuple{Int, T}))
@@ -28,6 +32,11 @@ end
     # A row filter returns an indexed view, not a DataFrame.
     rows = view(df, [2, 1], :)
     arrange_table(rows, ((:label, false),))
+    # Filtered sorts dispatch on the view's element type, including count columns.
+    for v in (df.id, df.value, df.score, UInt32[1, 2], [missing, "a"])
+        arrange_values(v)
+        arrange_values(view(v, [2, 1]))
+    end
     select_table(rows, SelectionSpec[(false, :label, nothing)], false)
     # DataFrames dispatches separately for multiple columns and each source type.
     @dplyr rows select(label, id, value)
@@ -49,13 +58,25 @@ end
 
 # Compile the schema-independent entry points at package installation, not on the first query.
 precompile(var"@dplyr", (LineNumberNode, Module, Expr))
+precompile(var"@dplyr", (LineNumberNode, Module, Expr, Expr))
+precompile(var"@dplyr", (LineNumberNode, Module, Expr, Symbol, Expr))
 precompile(var"@dplyr", (LineNumberNode, Module, Symbol, Expr))
 precompile(expression_mutation, (Symbol, Expr))
 precompile(filter_condition, (Expr,))
+for T in (Int64, Float64, UInt32)
+    precompile(step_filter!, (BitVector, Vector{T}, Step))
+    for op in comparisons, B in (Int64, Float64)
+        F = LiteralFilter{typeof(getfield(Base, op)),B}
+        precompile(apply_column_filter!, (BitVector, F, Vector{T}))
+    end
+end
 precompile(unary_filter_parts, (Expr,))
 precompile(filter_rows, (DataFrame, Vector{Symbol}, Vector{Mutation}))
 precompile(borrowable_columns, (DataFrame,))
 precompile(mutation_frame, (DataFrame, Bool, Nothing))
+# Cache grouped table setup independently of the user's mutate expression.
+precompile(mutation_frame, (GroupedDataFrame{DataFrame}, Bool, Symbol))
+precompile(group_table, (DataFrame, DataFrame, Vector{Symbol}))
 precompile(summarise_mutations, (DataFrame, Vector{Symbol}, Vector{Mutation}, Bool))
 for K in (Int, String), A in (Int, Float64), B in (Int, Float64)
     precompile(join_filter_rows, (Vector{K}, Vector{K}, Vector{A}, Vector{B}))
@@ -126,13 +147,32 @@ end
     restore_group_keys(obs, groupcols, DataFrame(id=[2, 1], rows=UInt32[1, 1], total=[2., 1.]), :id)
     for w in 0:7
         precompile(append_bytes!, (Vector{Int64}, Vector{String}, Val{w}))
+        precompile(count_bounds, (Vector{String}, Int, Val{w}))
+        precompile(append_count_codes!, (Vector{Int64}, Vector{String}, Int64, Int, Val{w}))
     end
+    precompile(append_count_codes!, (Vector{Int64}, Vector{Int64}, Int64, Int, Val{0}))
     groups = groupby(obs, partition_keys(obs, groupcols, :id); sort=false)
     write_column!(obs, groups, Mutation(:v2, [:v], reverse, false), obs.v)
     write_column!(obs, groups, Mutation(:v3, [:v2], abs, true), obs.v2)
     # Compile DataFrames' multi-column scalar adapter, not a caller's function.
     delta = Mutation(:delta, [:v, :v2], (x, y) -> sum(x) - sum(y), false)
     summarise_mutations(groupby(obs, groupcols; sort=true), groupcols, Mutation[delta], false)
+    # DataFrames specializes grouping on key types and scalar adapters on column storage.
+    for sorted in (true, nothing)
+        groupby(obs, [:i, :a]; sort=sorted)
+        groupby(obs, [:a, :i]; sort=sorted)
+    end
+    groupby(DataFrame(k=[1, typemax(Int64)]), [:k]; sort=true)
+    counts = Mutation(:rows, Symbol[], nothing, false)
+    total = Mutation(:total, [:x], AcrossReduction(:sum, true), false)
+    for x in ([2, 3], [2, missing])
+        data = DataFrame(k=["a", missing], x=x)
+        summarise_mutations(data, [:k], Mutation[counts, total], false, false)
+    end
+    # Cache scalar collection independently of the grouping schema and query plan.
+    for col in ([1, 2], [1, missing], [1., 2.], [1., missing])
+        reduce_groups(col, [1, 2], [1:2], Step(16, 0, 1, 0))
+    end
     # Exercise the result schema without calling Rust during package precompilation.
     DataFrame(AbstractVector[Int64[1], Float64[2], UInt32[1]], [:key, :value, :rows]; copycols=false)
     for T in (Int64, Float64, String)
@@ -146,6 +186,7 @@ end
         prepare(v, true, Any[])
         prepare(v, true, Any[], [2])
         df = DataFrame(site=v; copycols=false)
+        groupby(df, [:site])
         df[!, :site] = group_key(df[!, :site])
         prepare(df[!, :site], true, Any[])
     end

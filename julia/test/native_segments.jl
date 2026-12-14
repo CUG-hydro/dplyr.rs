@@ -24,9 +24,11 @@ end
     try
         for entry in (native[] == C_NULL ? (C_NULL,) : (C_NULL, countedptr))
             dplyr.postptr[] = entry
+            fused = entry != C_NULL
+            fused_int_sum = fused && dplyr.native_integer_sum[]
             empty!(segments)
-            @test query(df) == DataFrame(k=[2, 1, 3], total=[12., 3., 2.])
-            @test segments == (entry == C_NULL ? [] : [[12, 15, 18, 30]])
+            @test query(df) == DataFrame(k=[2, 1, 3], total=[12, 3, 2])
+            @test segments == (fused_int_sum ? [[12, 15, 18, 30]] : [])
             empty!(segments)
 
             # Reuse one expansion with different values and numeric representations.
@@ -35,7 +37,7 @@ end
             @test above(df, 12).k == Int[]
             # Floating thresholds on integer totals use Julia's mixed-type comparison.
             expected = [[12, 15, 18, 30], [12, 15, 18, 30]]
-            @test segments == (entry == C_NULL ? [] : expected)
+            @test segments == (fused_int_sum ? expected : [])
             empty!(segments)
 
             let lo = 2, hi = 12.0
@@ -58,7 +60,7 @@ end
                 @test got.rows == [count(==(x), keys) for x in expected]
                 @test data.k == keys
                 op = level isa Float32 ? 25 : 19
-                @test segments == (entry == C_NULL ? [] : [[12, 13, op, 30]])
+                @test segments == (fused ? [[12, 13, op, 30]] : [])
                 empty!(segments)
             end
 
@@ -69,28 +71,28 @@ end
                     filter(site == !!site) |> filter(day >= !!day) |> filter(flag == !!flag) |>
                     filter(total > !!level) |> arrange(desc(total))
                 @test got.total == [10, 7] && got.day == [Date(2020), Date(2021)]
-                @test segments == (entry == C_NULL ? [] : [[12, 12, 12, 15, 22, 19, 22, 18, 30]])
+                @test segments == (fused_int_sum ? [[12, 12, 12, 15, 22, 19, 22, 18, 30]] : [])
             end
             empty!(segments)
             let data = DataFrame(k=group_key(["c", "a", "a"])), level = "b"
                 got = @dplyr data |> group_by(k) |> summarise(rows=n()) |>
                     filter(k == !!level) |> arrange(k)
                 @test isempty(got.k) && eltype(got.k) === String
-                @test segments == (entry == C_NULL ? [] : [[12, 13, 22, 30]])
+                @test segments == (fused ? [[12, 13, 22, 30]] : [])
             end
             empty!(segments)
             let data = DataFrame(k=[missing, "a", "c", "d"]), lo = "b", hi = "d"
                 got = @dplyr data |> group_by(k) |> summarise(rows=n()) |>
                     filter(k > !!lo) |> filter(k != !!hi) |> arrange(k)
                 @test got.k == ["c"]
-                @test segments == (entry == C_NULL ? [] : [[12, 13, 20, 18, 20, 23, 30]])
+                @test segments == (fused ? [[12, 13, 20, 18, 20, 23, 30]] : [])
             end
             empty!(segments)
             @test above(df, [3, 11, 1]).k == [2, 3]
             @test above(df, missing).k == Int[]
             @test isempty(segments)
             @test above(df, 2^53 + 1).k == Int[]
-            @test segments == (entry == C_NULL ? [] : [[12, 15, 18, 30]])
+            @test segments == (fused_int_sum ? [[12, 15, 18, 30]] : [])
             empty!(segments)
             let level = 3, (>) = (a, b) -> a < b
                 out = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
@@ -103,7 +105,7 @@ end
             partial = @dplyr df |> group_by(k) |> summarise(total=sum(x)) |>
                 arrange(desc(total)) |> arrange(k, by_group=false)
             @test partial.k == [1, 2, 3]
-            @test segments == (entry == C_NULL ? [] : [[12, 15, 30]])
+            @test segments == (fused_int_sum ? [[12, 15, 30]] : [])
             empty!(segments)
 
             # Returned filters retain their unfiltered parent. Views (including
@@ -133,7 +135,7 @@ end
                 (>) = (a, b) -> (push!(seen, a); a < b)
                 out = @dplyr df |> filter(x > 5) |> group_by(k) |> summarise(total=sum(x)) |> arrange(total)
                 @test seen == df.x && out.total == [2., 3., 4.]
-                @test length(segments) == (entry == C_NULL ? 0 : 1)
+                @test length(segments) == Int(fused_int_sum)
             end
             empty!(segments)
             let seen = Int[], (>) = (a, b) -> a < b
@@ -166,14 +168,14 @@ end
             @test out.high == [4., 5., 14.]
             out.high[1] = 0
             @test held[] == [12., 3., 2.] && df == original
-            @test length(segments) == (entry == C_NULL ? 0 : 2)
+            @test length(segments) == Int(fused) + Int(fused_int_sum)
 
             empty!(segments)
             empty!(seen)
             fail(x) = (push!(seen, x); x == 3 && error("stop"); x)
             @test_throws ErrorException (@dplyr df |> group_by(k) |> summarise(total=sum(x)) |> arrange(desc(total)) |>
                 mutate(score=fail.(total)) |> group_by(k) |> summarise(high=maximum(score)) |> arrange(high))
-            @test seen == [12., 3.] && length(segments) == (entry == C_NULL ? 0 : 1)
+            @test seen == [12., 3.] && length(segments) == Int(fused_int_sum)
         end
     finally
         dplyr.postptr[] = native[]
@@ -202,7 +204,7 @@ end
         @test (@dplyr julia_only=true summarise(df; s=sum(x), by=nothing)).s == [2^53 + 4]
         @test isempty(segments)
         @test (@dplyr julia_only=false df |> group_by(k) |> summarise(s=sum(x))).s == [3, 2^53 + 1]
-        @test segments == [[12, 15]]
+        @test segments == (dplyr.native_integer_sum[] ? [[12, 15]] : [])
     finally
         dplyr.runptr[], dplyr.postptr[] = run, post
     end

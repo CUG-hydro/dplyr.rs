@@ -151,12 +151,17 @@ post_filter(op, col, value) = value isa Int64 ? Step(op, col, value, 0) : Step(o
 
 # Extend the existing summary plan only through an arrange: a trailing
 # filter alone exposes a view of the *unfiltered* parent and cannot be elided.
-function post_query(table, calls, start)
+function post_query(table, calls, start; native=true)
     after_filters = after_literal_filters(calls, start)
     i = after_filters
     i <= length(calls) && is_call(calls[i], :group_by) && (i += 1)
-    i < length(calls) && is_call(calls[i], :summarise) || return nothing
-    is_call(calls[i+1], :filter) || is_call(calls[i+1], :arrange) || return nothing
+    i <= length(calls) && is_call(calls[i], :summarise) || return nothing
+    if native
+        i < length(calls) || return nothing
+        is_call(calls[i+1], :filter) || is_call(calls[i+1], :arrange) || return nothing
+    else
+        i > after_filters || return nothing  # Julia's dense kernel requires a group key.
+    end
     prefix = calls[start:i]
     p = try
         plan(Expr(:block, prefix...))
@@ -164,7 +169,7 @@ function post_query(table, calls, start)
         err isa ArgumentError || rethrow()
         return nothing
     end
-    last_arrange = last_step = 0
+    last_call, last_step = native ? (0, 0) : (i, length(p.steps))
     bounds = Pair{Int,Symbol}[]
     for j in i+1:length(calls)
         call = calls[j]
@@ -181,22 +186,23 @@ function post_query(table, calls, start)
             push!(p.steps, post_filter(17+k, col-1, value))
         elseif is_call(call, :arrange) && length(call.args) > 1
             append_order!(p, ordered_args(call)) || break
-            last_arrange, last_step = j, length(p.steps)
+            last_call, last_step = j, length(p.steps)
+            native || break  # The Julia kernel handles one arrange at a time.
         else
             break
         end
     end
-    last_arrange == 0 && return nothing
+    last_call == 0 && return nothing
     resize!(p.steps, last_step)
-    segment = calls[start:last_arrange]
+    segment = calls[start:last_call]
     guard = plan_bindings(segment)
     # A shadowed predicate can return a plain Julia table; the following
     # summary/arrange is then eligible again, without repeating the predicate.
-    fallback = if start < after_filters
+    fallback = if native && start < after_filters
         filtered = table_query(table, calls[start:after_filters-1]; post=false)
-        table_query(filtered, calls[after_filters:last_arrange])
+        table_query(filtered, calls[after_filters:last_call])
     else
-        table_query(table, segment; post=false)
+        table_query(table, segment; native, post=false)
     end
     args = Expr[]
     for (idx, name) in bounds
@@ -205,11 +211,13 @@ function post_query(table, calls, start)
         guard = :($guard && $(Expr(:isdefined, value)))
         push!(args, :(($idx, $value)))
     end
-    run = :(run_bound_post($table, $(QuoteNode(p)), $(args...)))
-    step = :(let result = postptr[] != C_NULL && $guard ? $run : nothing
+    native && (guard = :(postptr[] != C_NULL && $guard))
+    executor = native ? :run_bound_post : :run_julia_post
+    run = :($executor($table, $(QuoteNode(p)), $(args...)))
+    step = :(let result = $guard ? $run : nothing
                  result === nothing ? $fallback : result
              end)
-    step, last_arrange + 1
+    step, last_call + 1
 end
 
 function mutation(arg)
@@ -331,10 +339,23 @@ end
     @dplyr verb(table, ...)
     @dplyr table |> verb(...) |> ...
     @dplyr table begin ... end
+    @dplyr julia_only=true table |> verb(...) |> ...
 
 Apply dplyr table verbs to a DataFrame or a GroupedDataFrame.
+Prefix any form with `julia_only=true` to execute the verbs in Julia without Rust.
 """
-macro dplyr(df)
+macro dplyr(df, args...)
+    native = true
+    if Meta.isexpr(df, :(=), 2) && first(df.args) === :julia_only
+        flag = last(df.args)
+        flag isa Bool || throw(ArgumentError("julia_only must be true or false"))
+        isempty(args) && throw(ArgumentError("expected a query after julia_only"))
+        native = !flag
+        length(args) == 2 && return expand_query(args[1], args[2]; native)
+        df, args = only(args), ()
+    end
+    length(args) == 1 && return expand_query(df, only(args); native)
+    isempty(args) || throw(ArgumentError("expected a table and one query block"))
     block = Expr(:block)
     while is_call(df, :|>) && length(df.args) == 3
         _, df, call = df.args
@@ -345,17 +366,13 @@ macro dplyr(df)
         verb, args = first(df.args), ordered_args(df)
         (isempty(args) || Meta.isexpr(first(args), :kw)) &&
             throw(ArgumentError("$verb requires a table as its first argument"))
-        return expand_query(first(args), Expr(:call, verb, args[2:end]...))
+        return expand_query(first(args), Expr(:call, verb, args[2:end]...); native)
     end
     reverse!(block.args)
-    expand_query(df, block)
+    expand_query(df, block; native)
 end
 
-macro dplyr(df, block)
-    expand_query(df, block)
-end
-
-function expand_query(df, block)
+function expand_query(df, block; native=true)
     calls = query_calls(block)
     isempty(calls) && throw(ArgumentError("expected a table verb"))
     if any(c -> is_call(c, :summarize), calls)
@@ -363,17 +380,16 @@ function expand_query(df, block)
         block = Expr(:block, calls...)
     end
     # Don't build both grouped and native plans when there is nothing to fuse.
-    if length(calls) == 1 || all(c -> is_call(c, :mutate), calls)
-        return table_query(esc(df), calls)
+    if length(calls) == 1 || all(c -> is_call(c, :mutate), calls) || any(has_local_by, calls)
+        return table_query(esc(df), calls; native)
     end
-    any(has_local_by, calls) && return table_query(esc(df), calls)
     if length(calls) == 2 && is_call(first(calls), :group_by) && is_call(last(calls), :summarise)
         keys, args = first(calls).args[2:end], ordered_args(last(calls))
         if !isempty(keys) && all(x -> x isa Symbol, keys) && needs_table_transform(:summarise, args)
-            return across_expr(:(plain_table($(esc(df)))), QuoteNode(unique(Symbol[keys...])), :summarise, args)
+            return across_expr(:(plain_table($(esc(df)))), QuoteNode(unique(Symbol[keys...])), :summarise, args; native)
         end
     end
-    fused_pipeline(calls) || return table_query(esc(df), calls)
+    native && fused_pipeline(calls) || return table_query(esc(df), calls; native)
     last_mutate = findlast(c -> is_call(c, :mutate), calls)
     fused(input) = isnothing(last_mutate) ? native_query(input, block) : mutate_query(input, calls, last_mutate)
     first_nonfilter = findfirst(c -> !is_call(c, :filter), calls)
@@ -396,3 +412,4 @@ function expand_query(df, block)
 end
 
 include("summary.jl")
+include("dense_groups.jl")

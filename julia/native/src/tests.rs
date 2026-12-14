@@ -16,13 +16,34 @@ fn packed_groups_keep_key_order_and_allow_reducing_a_key() -> PolarsResult<()> {
     let out = query(data, &steps)?;
     let expected = df!(
         "a" => [i64::MIN, i64::MIN, i64::MIN + 1], "b" => [7i64; 3],
-        "c" => [-2i64, 5, -2], "total" => [-2.0, 5.0, -4.0], "n" => [1u32, 1, 2],
+        "c" => [-2i64, 5, -2], "total" => [-2i64, 5, -4], "n" => [1u32, 1, 2],
     )?;
     assert_eq!(out.shape(), expected.shape());
     for (a, b) in out.columns().iter().zip(expected.columns()) {
         assert_eq!(a.dtype(), b.dtype());
         assert!(a.equals(b));
     }
+    Ok(())
+}
+
+#[test]
+fn julia_integer_sum_does_not_change_rust_sum() -> PolarsResult<()> {
+    let data = df!("x" => [1i64, 2])?;
+    let out = Frame::new(data).summarise([("total", dplyr::sum(col("x"), false))]).collect()?;
+    assert_eq!(out.column("total")?.f64()?.get(0), Some(3.0));
+    Ok(())
+}
+
+#[test]
+fn integer_sums_only_check_final_non_null_results() -> PolarsResult<()> {
+    let data = df!(
+        "0" => [1i64, 1, 1, 2, 2, 2],
+        "1" => [Some(i64::MAX), Some(1), Some(-1), Some(i64::MIN), Some(-1), None],
+    )?;
+    let out = query(data.clone(), &[step(12, 0, 0), step(15, 1, 0)])?;
+    assert_eq!(out.columns()[1].i64()?.iter().collect::<Vec<_>>(), [Some(i64::MAX), None]);
+    let error = query(data, &[step(12, 0, 0), step(15, 1, 1)]).unwrap_err();
+    assert!(error.to_string().contains("Int64 sum overflow"));
     Ok(())
 }
 

@@ -12,9 +12,9 @@ engine_codes <- c("r", "tidier", "meta", "dplyr", "pure")
 if (figures) {
   colours["dplyr.jl (default)"] <- "#7B8187"
   order <- c(1L, 3L, 2L, 4L, 5L)
-  colours <- colours[order]
-  names(colours)[2:3] <- c("DataFramesMeta", "TidierData")
-  engine_codes <- engine_codes[order]
+  colours <- c(colours[order], "dplyr-rs" = "#00785E")
+  names(colours)[2] <- "DFMeta.jl"
+  engine_codes <- c(engine_codes[order], "rust")
 }
 phases <- c("First execution", "Repeated execution")
 
@@ -82,6 +82,13 @@ add_symbols <- function(defs) {
     julia, "path", style = "fill:inherit;stroke:none", d = paste(dots, collapse = " ")
   )
   xml_add_child(defs, julia)
+  if (figures) {
+    rust <- xml_root(read_xml("assets/rust-logo.svg"))
+    xml_name(rust) <- "symbol"
+    xml_attr(rust, "id") <- "rust"
+    xml_attr(rust, "color") <- colours[["dplyr-rs"]]
+    xml_add_child(defs, rust)
+  }
 }
 
 # The README reserves one inch per label, plus the y axis and legend.
@@ -96,7 +103,7 @@ write_plot <- function(figure, path, n_tasks, width = n_tasks + 3.5, height = 7.
   for (engine in names(colours)) {
     colour <- colours[[engine]]
     size <- if (!paper) 14 else if (figures && engine == "dplyr.jl (pure Julia)") 11 else 8.5
-    symbol <- if (engine == "R dplyr") "#r-logo" else "#julia-dots"
+    symbol <- switch(engine, "R dplyr" = "#r-logo", "dplyr-rs" = "#rust", "#julia-dots")
     selector <- sprintf(".//d1:circle[contains(@style, 'fill: %s;')]", colour)
     points <- xml_find_all(doc, selector, ns)
     stopifnot(length(points) == 2L * n_tasks + 1L)  # Two panels and one legend key.
@@ -115,6 +122,15 @@ if (paper) {
   # Figure 4 and the manuscript tables share one measurement snapshot.
   queries <- read.csv("paper/data/queries.csv")
   stopifnot(nrow(queries) == 16L, !anyDuplicated(queries$case))
+  if (figures) {
+    rust <- read.csv("paper/results/queries_rs.csv")
+    stopifnot(identical(unique(rust$case), queries$case))
+    for (phase in c("first", "warm")) {
+      rows <- rust[rust$phase == phase, ]
+      samples <- split(rows$ms, rows$case)
+      queries[[paste0("rust_", phase)]] <- vapply(samples[queries$case], median, numeric(1))
+    }
+  }
   data <- expand.grid(task = queries$case, engine = names(colours), phase = phases)
   columns <- outer(engine_codes, c("first", "warm"), paste, sep = "_")
   data$ms <- unlist(queries[as.vector(columns)], use.names = FALSE)
@@ -129,7 +145,7 @@ if (paper) {
   data <- rbind(single, workflows)
 }
 # Center each set of markers on its operation.
-offset <- if (paper) 0.2 else 0.23
+offset <- if (figures) 0.15 else if (paper) 0.2 else 0.23
 data$x <- as.integer(data$task) + offset * (as.integer(data$engine) - (length(colours) + 1) / 2)
 verbs <- levels(data$task)
 flags <- if (!figures) slow_queries(data) else data[FALSE, ]
@@ -146,8 +162,8 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
     expand = expansion(mult = 0)
   ) +
   scale_y_log10(
-    breaks = scales::breaks_log(n = 5),
-    labels = scales::label_number(big.mark = ","),
+    breaks = if (figures) 10^(-3:5) else scales::breaks_log(n = 5),
+    labels = if (figures) scales::label_number(big.mark = ",", trim = TRUE, drop0trailing = TRUE) else scales::label_number(big.mark = ","),
     minor_breaks = scales::minor_breaks_log(detail = 5),
     expand = expansion(mult = 0.09)
   ) +
@@ -183,7 +199,7 @@ if (paper) {
       legend.position = "top",
       legend.margin = margin(),
       legend.box.spacing = grid::unit(2, "pt"),
-      legend.text = element_text(size = 13),
+      legend.text = element_text(size = if (figures) 12 else 13),
       strip.text = element_text(size = 14),
       # Separate tasks without splitting the markers within each task.
       panel.grid.major.x = element_blank(),

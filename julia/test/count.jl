@@ -52,6 +52,14 @@ end
     df.j[1] = typemax(Int64)
     @test isnothing(dplyr.count_codes(df, labels))
     @test (@dplyr df count(k, j; wt=w)).n == [0, -2, -1, 4]
+
+    for keys in (["zzzzzz", "aaaaaa", "zzzzzz"], ["a\0", "a", "a\0"])
+        data = DataFrame(k=keys)
+        @test isnothing(dplyr.count_codes(data, [:k]))
+        @test (@dplyr data count(k)) == DataFrame(k=sort(unique(keys)), n=[1, 2])
+    end
+    data = DataFrame(k=["ê", "é", "ê"])
+    @test dplyr.count_codes(data, [:k]) == ([1, 0, 1], 2)
 end
 
 @testset "count categorical groups with drop=false" begin

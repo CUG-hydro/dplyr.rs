@@ -6,6 +6,7 @@
 !/verbs.svg
 !/code/
 /code/*
+!/code/dplyr_rs.py
 !/code/figure4.py
 !/data/
 /data/*
@@ -14,3 +15,4 @@
 /results/*
 !/results/figure4-verbs.log
 !/results/figure4-workflows.log
+!/results/queries_rs.csv

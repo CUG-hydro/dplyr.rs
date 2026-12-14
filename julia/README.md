@@ -1,6 +1,6 @@
 # dplyr.jl
 
-`@dplyr` 直接读写 DataFrames.jl 的表，不使用 CSV 或子进程。`mutate` 在 Julia 调用用户函数；常规数值汇总经一次 `ccall` 进入 Rust。
+`@dplyr` 直接读写 DataFrames.jl 的表，不使用 CSV 或子进程。默认由 Julia 执行用户函数，符合条件的分组汇总交给 Rust。
 
 ```julia
 using DataFrames, dplyr
@@ -12,7 +12,17 @@ obs = DataFrame(site=["A", "B", "A"], Q=[20., 12., 30.])
     summarise(Q_mean = mean(Q, na_rm = true), count = n())
 ```
 
-单步操作直接把表作为第一个参数，如 `@dplyr summarise(obs, avg=mean(Q); by=site)`。多步查询用 `|>` 或 `@dplyr obs begin … end`；三种写法共用查询计划。
+单步操作直接把表作为第一个参数，如 `@dplyr summarise(obs, avg=mean(Q); by=site)`。多步查询用 `|>` 或 `@dplyr obs begin … end`。
+
+**纯 Julia 执行。** 三种写法都可在 `@dplyr` 后加 `julia_only=true`，只对当前查询生效。省略或写 `julia_only=false` 保留默认路径。该选项在宏展开时读取，只接受字面量 `true` 或 `false`。
+
+```julia
+@dplyr julia_only=true obs |> group_by(site) |> summarise(peak = maximum(Q)) |> arrange(site)
+```
+
+纯 Julia 路径不调用 Rust。无分组的 `Int64` 列汇总与默认路径共用整列计算程序。对单个稠密 `Int64` 键和单项整数列汇总（或 `n()`），Julia 直接执行与默认路径相同格式的 `Step` 指令，支持汇总前后筛选和排序。它用键值与最小键的差作下标，只有键值跨度（最大值 − 最小值 + 1）不超过输入行数时才分配分组数组。按定宽短字符串分组的 `across` 也可复用 Julia 键编码。其他情况（如稀疏整数键或可缺失数值列）仍可用 DataFrames.jl 逐步执行。浮点归约顺序可能不同。
+
+若连动态库也不希望加载，在 `using dplyr` **之前**设置 `ENV["DPLYR_JL_LIBRARY"] = ""`，需要原生库的默认查询将报错。
 
 `mutate` 可直接调用自己编写的 Julia 函数，无需注册。`f(Q)` 传入整列（分组后传入组内列），`f.(Q)` 逐元素调用，两种写法都可传入多个列名。标量结果在组内重复，向量结果须与组内行数相同。赋值按书写顺序执行，返回新表，不修改输入。
 
@@ -25,7 +35,9 @@ square(x) = x^2
 end
 ```
 
-`filter` 可组合多个条件；条件为 `missing` 时不保留该行。表达式中的裸名称表示输入列，`!!value` 引用调用方的变量。常用运算符自动按元素计算；其他 Julia 函数用 `f(x)` 接收整列、`f.(x)` 逐元素调用。`summarise`（亦可写作 `summarize`）的常规数值归约走 Rust 路径：`mean`、`sum`、`minimum`、`maximum` 返回 `Float64`，`na_rm=true` 忽略 `missing` 和 `NaN`；其他 Julia 表达式每组计算一个值。
+`filter` 可组合多个条件；条件为 `missing` 时不保留该行。表达式中的裸名称表示输入列，`!!value` 引用调用方的变量。常用运算符自动按元素计算；其他 Julia 函数用 `f(x)` 接收整列、`f.(x)` 逐元素调用。
+
+`summarise`（亦可写作 `summarize`）对 `Int64` 列求 `sum` 时始终按整数累加，结果为 `Int64`，仅当最终有效和超出 `Int64` 范围时抛出 `OverflowError`。默认保留 `missing`；`na_rm=true` 忽略 `missing` 和 `NaN`，没有有效值时和为零。浮点列的 `sum` 以及 `mean`、`minimum`、`maximum` 返回 `Float64`。其他 Julia 表达式每组计算一个值。
 
 若 `mutate` 与随后的 `summarise` 使用相同的普通字符串分组键，且用户函数没有读取、改写这些键，汇总可复用已有分组。各键定长且合计不超过 7 字节时，用单个整数无损表示键组合；变长、较长或含 `missing` 的键仍按原值分组。这条路径上，单列数值函数若能推断出固定的数值结果类型，可直接写入结果列；不预先试调用用户函数，也不缓存查询结果。
 
@@ -92,7 +104,7 @@ sites = DataFrame(site=["A", "B"], basin=["north", "south"])
 
 **与 TidierData 的接口差异。** 不复刻逐动词宏、重导出、自动向量化或 `TidierData_set`；普通 Julia 函数用 `f.(x)` 逐元素调用，`f(x)` 接收整列。TidierData 的 `_by` 是其临时分组写法，本项目只在 `nest` 中接受这一拼法。
 
-**性能实测。** [三方基准与复现命令](../bench/README.md#表操作10-万行三方对照)分别列出 10 万行上的 11 项单动词和 5 条组合查询。首次执行计入解析、宏展开和编译，不含包加载和输入准备；稳定执行单列。
+**性能实测。** [五种执行方式的基准与复现命令](../paper/README.md#文件与统计口径)分别列出 10 万行上的 11 项单动词和 5 条组合查询。首次执行计入解析、宏展开和编译，不含包加载和输入准备；稳定执行单列。参见[首次与稳定执行为什么快](../docs/PERFORMANCE.md)。
 
 **列复制。** `mutate` 返回的普通向量列与输入相互独立。对无元数据、至少 4,096 行的普通表，连续的内置算术变换可暂时共用未改动的列，最后一步再复制。单次算术赋值覆盖已有列时，若表宽不超过 16 列且未启用 DataFrames 的并行复制，还可省去旧列的复制。分组表、视图和自定义函数沿用原路径。
 
@@ -110,7 +122,7 @@ level = 990
 
 数值阈值支持 `Int64` 范围内的定宽整数和 `Float16/32/64`，前提是原生比较不损失精度。对 `String`、`Date`、`DateTime` 和 `Bool` 分组键，可用同类型标量比较，例如 `filter(site == !!station)`。Julia 按键的顺序编码，Rust 比较编码，结果保留原列类型。即使阈值不在键中也能正确筛选；缺失键不通过任何比较，包括 `!=`。
 
-向量、任意 `!!表达式`、不支持的类型和需要保留原表视图的筛选沿用 Julia 路径。用户函数仍由 Julia 调用，前后符合条件的步骤可分别交给 Rust。动态库缺少 `dj_run_v2` 时不合并执行。
+向量、任意 `!!表达式`、不支持的类型和需要保留原表视图的筛选沿用 Julia 路径。用户函数仍由 Julia 调用，前后符合条件的步骤可分别交给 Rust。动态库缺少 `dj_run_v2` 时不合并执行。旧动态库不支持原生 `Int64` 求和时，该求和自动改用 Julia。
 
 同一张表反复按**字符串列**分组时，可提前编码一次：
 
@@ -153,6 +165,6 @@ julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
 julia --project=julia julia/examples/analysis.jl
 ```
 
-`deps/compile.jl` 用 Cargo 构建本平台的动态库，仅需构建一次；已有动态库时可用 `DPLYR_JL_LIBRARY` 指定绝对路径，跳过构建。运行脚本时不调用 Cargo。包的测试入口为 `julia --project=julia -e 'using Pkg; Pkg.test()'`；参见[三方性能对照](../bench/README.md)。
+`deps/compile.jl` 用 Cargo 构建本平台的动态库，仅需构建一次；已有动态库时可用 `DPLYR_JL_LIBRARY` 指定绝对路径，跳过构建。运行脚本时不调用 Cargo。包的测试入口为 `julia --project=julia -e 'using Pkg; Pkg.test()'`；参见[性能对照](../bench/README.md)。
 
 发布维护：`main` 和 PR 的 Linux CI 使用 Julia 最新稳定版运行完整测试。`julia-v*` 标签触发四个平台的编译、动态库入口检查和打包，仅在汇总阶段使用 Julia 标准库生成安装清单。发布完成后，将同一 Release 的 `Artifacts.toml` 更新到 `julia/Artifacts.toml` 并提交，后续通过 `Pkg` 安装的用户才会使用新库。

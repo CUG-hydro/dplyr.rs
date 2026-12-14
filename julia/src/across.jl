@@ -1,4 +1,4 @@
-using DataFrames: combine, insertcols!
+using DataFrames: combine
 
 struct AcrossColumns{S}
     selector::S
@@ -44,8 +44,13 @@ struct AcrossReduction <: Function
 end
 
 function (r::AcrossReduction)(x)
-    Base.nonmissingtype(eltype(x)) <: Real || throw(ArgumentError("expected a numeric column for $(r.op)"))
+    T = Base.nonmissingtype(eltype(x))
+    T <: Real || throw(ArgumentError("expected a numeric column for $(r.op)"))
     op = r.op
+    if T === Int64
+        op === :sum && return integer_sum(x, r.na_rm)
+        op === :mean && return integer_mean(x, r.na_rm)
+    end
     value = op === :minimum ? Inf : op === :maximum ? -Inf : 0.0
     count = 0
     for v in x
@@ -74,22 +79,7 @@ function (s::AcrossScalar)(xs...)
     value isa Ref ? value : Ref(value)
 end
 
-function packed_across(df, keys, mutations)
-    codes = packed_codes(df, keys)
-    isnothing(codes) && return nothing
-    lo, hi = extrema(codes)
-    # Dense integer grouping avoids hashing strings. Leave sparse ranges to Rust.
-    hi - lo < length(codes) || return nothing
-    table = DataFrame(df; copycols=false)
-    insertcols!(table, :_group => codes; makeunique=true, copycols=false)
-    groups = groupby(table, last(propertynames(table)); sort=true)
-    labels = [k => first => k for k in keys]
-    specs = [isnothing(m.f) ? first(keys) => (x -> UInt32(length(x))) => m.name :
-             m.inputs[1] => m.f => m.name for m in mutations]
-    combine(groups, labels, specs; keepkeys=false, threads=false)
-end
-
-function native_across(df, keys, mutations, outputs)
+function grouped_reductions(df, keys, mutations, outputs, native)
     isempty(keys) && return nothing
     type_of(col) = Base.nonmissingtype(eltype(df[!, col]))
     all(k -> type_of(k) in (String, Int64), keys) || return nothing
@@ -111,22 +101,25 @@ function native_across(df, keys, mutations, outputs)
             return nothing
         end
     end
-    packed = packed_across(df, keys, mutations)
-    isnothing(packed) || return packed
+    names = vcat(keys, outputs)
+    # Dense packed keys need neither a temporary table nor a second grouping pass.
+    partition = dense_partition(packed_codes(df, keys))
+    isnothing(partition) || return grouped_summary(df, inputs, steps, names, keys, partition)
+    native || return run_julia_post(df, (; inputs, steps, outputs=names))
     # Package precompilation exercises the planner without opening the library.
-    runptr[] == C_NULL && return nothing
-    _run(df, inputs, steps, vcat(keys, outputs))
+    runptr[] != C_NULL || return nothing
+    _run(df, inputs, steps, names)
 end
 
-function across_summarise(df, keys, operations; temporary=false)
+function across_summarise(df, keys, operations; temporary=false, native=true)
     mutations = Mutation[]
     for op in operations
         op isa Mutation ? push!(mutations, op) : append!(mutations, across_mutations(df, keys, op))
     end
-    summarise_mutations(df, keys, mutations, temporary)
+    summarise_mutations(df, keys, mutations, temporary, native)
 end
 
-function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporary)
+function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporary, native=true)
     df = source isa GroupedDataFrame ? parent(source) : source
     outputs = [m.name for m in mutations]
     allunique(outputs) || throw(ArgumentError("duplicate summary output names"))
@@ -140,8 +133,7 @@ function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporar
         # There are no groups: do not probe a caller's UDF on a synthetic row set.
         out = df[:, keys]
         for m in mutations
-            m.f isa AcrossReduction && m(df[!, only(m.inputs)])
-            T = isnothing(m.f) ? UInt32 : m.f isa AcrossReduction ? Float64 :
+            T = isnothing(m.f) ? UInt32 : m.f isa AcrossReduction ? typeof(m(df[!, only(m.inputs)])) :
                 m.f isa DistinctCount ? Int : Any
             out[!, m.name] = T[]
         end
@@ -149,10 +141,12 @@ function summarise_mutations(source, keys, mutations::Vector{Mutation}, temporar
     end
     # Rust emits sorted keys; per-operation grouping uses first appearance instead.
     if !temporary
-        native = native_across(df, keys, mutations, outputs)
-        isnothing(native) || return native
+        result = grouped_reductions(df, keys, mutations, outputs, native)
+        isnothing(result) || return result
     end
-    table, by = temporary || any(m -> m.f isa DistinctCount, mutations) ? comparison_keys(df, keys) : (df, keys)
+    # Match Polars' numeric key equality, keeping the first original key as the label.
+    normalize = !(source isa GroupedDataFrame) || temporary || any(m -> m.f isa DistinctCount, mutations)
+    table, by = normalize ? comparison_keys(df, keys) : (df, keys)
     groups = if source isa GroupedDataFrame && by === keys
         source
     else
@@ -252,16 +246,16 @@ function across_summary_assignment(arg)
     mutation(arg)
 end
 
-function across_expr(df_expr, keys_expr, verb::Symbol, args; temporary=false)
+function across_expr(df_expr, keys_expr, verb::Symbol, args; temporary=false, native=true)
     ordinary = verb === :summarise ? across_summary_assignment : mutation
     operations = [is_call(arg, :across) ? across_call(arg, verb) : ordinary(arg) for arg in args]
     if verb === :summarise && !any(arg -> is_call(arg, :across), args)
         ops = Expr(:ref, :Mutation, operations...)
-        return :(summarise_mutations($df_expr, $keys_expr, $ops, $temporary))
+        return :(summarise_mutations($df_expr, $keys_expr, $ops, $temporary, $native))
     end
     ops = Expr(:tuple, operations...)
     if verb === :summarise
-        return :(across_summarise($df_expr, $keys_expr, $ops; temporary=$temporary))
+        return :(across_summarise($df_expr, $keys_expr, $ops; temporary=$temporary, native=$native))
     end
     outputs = verb === :transmute ? :(Symbol[]) : nothing
     :(mutate_columns!(DataFrame($df_expr), $keys_expr, $ops, $outputs; temporary=$temporary))
