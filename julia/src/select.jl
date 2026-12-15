@@ -1,4 +1,4 @@
-import DataFrames: Between, Cols, rename!, select
+import DataFrames: Between, Cols, SubDataFrame, rename!, select
 
 struct WhereColumns{F}
     predicate::F
@@ -191,8 +191,14 @@ function select_table(table, specs, borrow)
     allunique(names) || throw(ArgumentError("duplicate output column name in select"))
     # An N×0 projection would silently become 0×0 and make a subsequent count() wrong.
     isempty(projection) && nrow(df) > 0 && throw(ArgumentError("DataFrames cannot retain rows without columns"))
-    # Skip pair transformations on plain frames; views use a different gather path.
-    plain = df isa DataFrame && all(p -> first(p) === last(p), projection)
-    cols = plain ? names : projection
-    regroup(select(df, cols; copycols=!borrow), outkeys, drop_policy(table))
+    # Gather filtered rows from the parent without per-column transformations.
+    plain = all(p -> first(p) === last(p), projection)
+    rows = df isa SubDataFrame ? parentindices(df)[1] : nothing
+    out = if plain && !borrow && rows isa Vector{Int}
+        gather_rows(parent(df), rows, names)
+    else
+        cols = plain && df isa DataFrame ? names : projection
+        select(df, cols; copycols=!borrow)
+    end
+    regroup(out, outkeys, drop_policy(table))
 end

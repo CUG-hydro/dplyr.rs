@@ -158,8 +158,7 @@ function table_query(input, calls; native=true, post=true)
                 if native
                     :($guard ? table_summary($table, $(QuoteNode(p))) : $fallback)
                 else
-                    :(let result = $guard && $table isa AbstractDataFrame ?
-                            run_plan($table, $(QuoteNode(p))...; native=false) : nothing
+                    :(let result = $guard ? run_plan($table, $(QuoteNode(p)), false) : nothing
                           result === nothing ? $fallback : result
                       end)
                 end

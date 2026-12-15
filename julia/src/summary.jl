@@ -196,6 +196,12 @@ function run_bound_post(df, p, native, bounds...)
     elseif !isnothing(ranked)
         return nothing
     end
+    run_plan(df, plan, native)
+end
+
+# Keep the plan intact in the macro; grouped inputs need the verb fallback.
+function run_plan(df, plan, native::Bool)
+    df isa AbstractDataFrame || return nothing
     run_plan(df, plan...; native)
 end
 

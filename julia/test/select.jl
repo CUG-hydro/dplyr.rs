@@ -77,6 +77,11 @@ end
     @test_throws ArgumentError("duplicate output column name in rename") (@dplyr df rename(z=x, x=y, h=g))
     @test_throws ArgumentError("duplicate output column name in rename") (@dplyr df rename_with(_ -> "z", x, y))
 
+    projected = @dplyr view(df, [3, 1, 3], [:x, :g]) select(g, x)
+    @test projected == df[[3, 1, 3], [:g, :x]]
+    projected.x[1] = 0
+    @test df == original
+
     renamed_view = @dplyr view(df, 2:3, :) rename(z=x)
     @test renamed_view.z == [10, 20]
     renamed_view.z[1] = 0

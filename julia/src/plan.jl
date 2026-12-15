@@ -24,6 +24,7 @@ end
 function comparison_parts(cond; external=false)
     Meta.isexpr(cond, :call, 3) || return nothing
     op, x, value = cond.args
+    op isa Symbol || return nothing
     k = findfirst(==(op), comparisons)
     !isnothing(k) && x isa Symbol && x ∉ column_constants || return nothing
     value isa Union{Int64,Float64} && return (k, x, value)

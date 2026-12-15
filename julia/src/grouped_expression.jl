@@ -37,7 +37,7 @@ function transform_program!(table, m)
     grouped = table isa GroupedDataFrame
     df = grouped ? parent(table) : table
     if df isa DataFrame && nrow(df) > 0 && !uses_row_context(m) && isempty(colmetadatakeys(df))
-        cols = AbstractVector[df[!, c] for c in m.inputs]
+        cols = mutation_columns(df, m.inputs)
         if grouped
             can_lift(m.f.root) && all(lift_column, cols) || return false
             value = grouped_value(m.f.root, cols, table)

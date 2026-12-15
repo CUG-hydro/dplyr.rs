@@ -53,12 +53,14 @@ function mutation_frame(table, safe, target)
     out
 end
 
+mutation_columns(df, inputs) = AbstractVector[df[!, name] for name in inputs]
+
 function transform_column!(table, m)
     m.f isa ColumnProgram && transform_program!(table, m) && return table
     # A rowwise broadcast already returns one value per row; no split/combine is needed.
     if table isa DataFrame && m.rowwise && allunique(m.inputs) &&
        isempty(metadatakeys(table)) && isempty(colmetadatakeys(table))
-        cols = AbstractVector[table[!, c] for c in m.inputs]
+        cols = mutation_columns(table, m.inputs)
         if all(c -> c isa Vector, cols)
             table[!, m.name] = broadcast(m.f, cols...)
             return table

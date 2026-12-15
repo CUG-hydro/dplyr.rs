@@ -16,6 +16,7 @@ import Statistics
         precompile(run_bound_post, (DataFrame, typeof(p), Bool, Tuple{Int, T}))
     end
     table_summary(df, p)
+    run_plan(df, p, false)
 
     # Compile dictionary binding and handoff without loading the native library.
     for key in ("a", Date(2000), DateTime(2000), true)
@@ -39,9 +40,10 @@ end
         arrange_values(v)
         arrange_values(view(v, [2, 1]))
     end
-    select_table(rows, SelectionSpec[(false, :label, nothing)], false)
-    # DataFrames dispatches separately for multiple columns and each source type.
     @dplyr rows select(label, id, value)
+    # Aliases use DataFrames' transformation path, specialized on arity and source types.
+    select_table(rows, SelectionSpec[(false, :label, :name)], false)
+    @dplyr rows select(name=label, id, value)
     order_expr(:table, :arrange, Any[:key])
     order_expr(:(view(table, :, :)), :arrange, Any[:key])
 end
@@ -51,6 +53,7 @@ precompile(arrange_table, (DataFrame, ArrangeSpecs))
 precompile(arrange_table, (GroupedDataFrame{DataFrame}, ArrangeSpecs))
 for T in (Bool, Int32, UInt32, Int, Float32, Float64, String, Symbol), K in (T, Union{Missing,T})
     R = Vector{UnitRange{Int}}
+    precompile(arrange_builtin, (Vector{K},))
     precompile(arrange_column!, (Vector{Int}, R, R, Vector{K}, Bool, Bool))
 end
 
