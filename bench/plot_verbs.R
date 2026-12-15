@@ -7,13 +7,10 @@ figures <- "--figures" %in% args
 colours <- c("R dplyr" = "#2169AE", "TidierData.jl" = "#CB3C33",
              "TidyPolars" = "#00785E", "TableAlgebra.jl" = "#8346B5")
 colours <- append(colours, c("DataFramesMeta.jl" = "#A86D00"), after = 2L)
-engine_codes <- c("r", "tidier", "meta", "dplyr", "pure")
 if (figures) {
   colours["TidyPolars"] <- "#7B8187"
   order <- c(1L, 3L, 2L, 4L, 5L)
   colours <- c(colours[order], "dplyr-rs" = "#00785E")
-  names(colours)[2] <- "DFMeta.jl"
-  engine_codes <- c(engine_codes[order], "rust")
 }
 phases <- c("First execution", "Repeated execution")
 
@@ -91,7 +88,7 @@ write_plot <- function(figure, path, n_tasks, width = n_tasks + 3.5, height = 7.
 }
 
 # Figure 4 and the manuscript tables share one measurement snapshot.
-queries <- read.csv("paper/data/queries.csv")
+queries <- read.csv("paper/data/queries.csv", check.names = FALSE)
 stopifnot(nrow(queries) == 16L, !anyDuplicated(queries$case))
 if (figures) {
   rust <- read.csv("paper/results/queries_rs.csv")
@@ -99,11 +96,11 @@ if (figures) {
   for (phase in c("first", "warm")) {
     rows <- rust[rust$phase == phase, ]
     samples <- split(rows$ms, rows$case)
-    queries[[paste0("rust_", phase)]] <- vapply(samples[queries$case], median, numeric(1))
+    queries[[paste0("dplyr-rs_", phase)]] <- vapply(samples[queries$case], median, numeric(1))
   }
 }
 data <- expand.grid(task = queries$case, engine = names(colours), phase = phases)
-columns <- outer(engine_codes, c("first", "warm"), paste, sep = "_")
+columns <- outer(names(colours), c("first", "warm"), paste, sep = "_")
 data$ms <- unlist(queries[as.vector(columns)], use.names = FALSE)
 stopifnot(all(is.finite(data$ms)), all(data$ms > 0))
 n_single <- 11L
@@ -135,8 +132,9 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
   labs(
     title = "Single verbs (left) and workflows (right)",
     subtitle = paste(
-      "Lower is faster (log scale). Red boxes flag either TableAlgebra.jl mode:",
-      "first ≥ 10× R dplyr time, or repeated slower than R dplyr or TidierData.jl."
+      "Lower is faster (log scale). Red boxes flag TidyPolars or TableAlgebra.jl:",
+      "first ≥ 10× R dplyr time, or repeated slower than the fastest of",
+      "R dplyr, TidierData.jl and DataFramesMeta.jl."
     ),
     x = "Operation", y = "Median elapsed time (ms)", colour = "Implementation",
     caption = paste(

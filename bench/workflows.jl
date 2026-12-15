@@ -67,7 +67,7 @@ function huber_slope(temperature::AbstractVector{Float64}, y::AbstractVector{Flo
     error("Huber fit did not converge")
 end
 
-code = if engine == "meta"
+code = if engine == "DataFramesMeta.jl"
     queries = (
         species = """@chain d begin
             groupby(:species; sort=true)
@@ -99,17 +99,17 @@ code = if engine == "meta"
     )
     queries[Symbol(workload)]
 elseif workload == "inventory"
-    engine == "dplyr" ? """inventory_table(@dplyr d |> group_by(sku) |>
+    engine == "TidyPolars" ? """inventory_table(@dplyr d |> group_by(sku) |>
         summarise(policy = inventory_policy(demand)))""" :
         """inventory_table(sort!(@chain(d, @group_by(sku),
                         @summarize(policy = ~inventory_policy(demand))), :sku))"""
 elseif workload == "huber"
-    engine == "dplyr" ? """@dplyr d |> group_by(store) |>
+    engine == "TidyPolars" ? """@dplyr d |> group_by(store) |>
         summarise(slope = huber_slope(temperature, sales))""" :
         """sort!(@chain(d, @group_by(store),
                         @summarize(slope = ~huber_slope(temperature, sales))), :store)"""
 elseif workload == "pbc"
-    engine == "dplyr" ? """@dplyr d |> filter(day > 0, !ismissing(chol), !ismissing(platelet)) |>
+    engine == "TidyPolars" ? """@dplyr d |> filter(day > 0, !ismissing(chol), !ismissing(platelet)) |>
         inner_join(patients, by=id) |> group_by(stage, sex) |>
         summarise(visits = n(), average = mean(chol)) |> arrange(stage, sex)""" :
         """@chain d begin
@@ -121,7 +121,7 @@ elseif workload == "pbc"
             @arrange(stage, sex)
         end"""
 elseif workload == "species"
-    engine == "dplyr" ? """@dplyr d |> group_by(species) |>
+    engine == "TidyPolars" ? """@dplyr d |> group_by(species) |>
         summarise(rows = n(), height = mean(height, na_rm = true)) |>
         filter(rows > 1) |> arrange(desc(rows), species)""" :
         """@chain d begin
@@ -131,7 +131,7 @@ elseif workload == "species"
             @arrange(desc(rows), species)
         end"""
 elseif workload == "hurricanes"
-    engine == "dplyr" ? """@dplyr d |> group_by(year, name) |>
+    engine == "TidyPolars" ? """@dplyr d |> group_by(year, name) |>
         summarise(peak = maximum(wind), low = minimum(pressure)) |>
         filter(peak >= 96) |> arrange(year, desc(peak), name)""" :
         """@chain d begin
@@ -142,7 +142,7 @@ elseif workload == "hurricanes"
             @arrange(year, desc(peak), name)
         end"""
 elseif workload == "annual_peaks"
-    engine == "dplyr" ? """let peaks = @dplyr d |> group_by(year) |> summarise(peak = maximum(wind))
+    engine == "TidyPolars" ? """let peaks = @dplyr d |> group_by(year) |> summarise(peak = maximum(wind))
         @dplyr d |> inner_join(peaks, by=year) |> filter(wind == peak) |>
             distinct(year, name, peak) |> arrange(desc(peak), year, name)
     end""" : """let peaks = @chain(d, @group_by(year), @summarize(peak = maximum(wind)))
@@ -155,7 +155,7 @@ elseif workload == "annual_peaks"
         end
     end"""
 elseif workload == "strong_winds"
-    engine == "dplyr" ? """@dplyr d |> rename(wind_kt=wind) |>
+    engine == "TidyPolars" ? """@dplyr d |> rename(wind_kt=wind) |>
         filter(wind_kt >= 64) |> select(year, name, wind_kt)""" :
         """@chain d begin
             @rename(wind_kt = wind)
@@ -163,7 +163,7 @@ elseif workload == "strong_winds"
             @select(year, name, wind_kt)
         end"""
 elseif workload == "flight_delays"
-    engine == "dplyr" ? """@dplyr d |> filter(!isnan(dep_delay)) |> group_by(origin, carrier) |>
+    engine == "TidyPolars" ? """@dplyr d |> filter(!isnan(dep_delay)) |> group_by(origin, carrier) |>
         summarise(rows = n(), average = mean(dep_delay)) |>
         filter(rows >= 2, average > 10) |> arrange(desc(average), origin, carrier)""" :
         """@chain d begin
@@ -176,7 +176,7 @@ elseif workload == "flight_delays"
         end"""
 elseif workload == "flight_peaks"
     # TidierData joins do not guarantee the left input order.
-    engine == "dplyr" ? """let peaks = @dplyr d |> filter(!isnan(dep_delay)) |> group_by(origin) |>
+    engine == "TidyPolars" ? """let peaks = @dplyr d |> filter(!isnan(dep_delay)) |> group_by(origin) |>
             summarise(peak = maximum(dep_delay))
         @dplyr d |> inner_join(peaks, by=origin) |> filter(dep_delay == peak)
     end""" : """let peaks = @chain(d, @filter(!isnan(dep_delay)), @group_by(origin),
@@ -187,19 +187,19 @@ elseif workload == "flight_peaks"
             @arrange(flight_row)
         end
     end"""
-elseif engine == "dplyr" && workload == "airquality"
+elseif engine == "TidyPolars" && workload == "airquality"
     """@dplyr d |>
         filter(Temp >= 80) |>
         filter(Ozone > 15) |>
         group_by(Month) |>
         summarise(rows = n(), average = mean(Ozone), peak = maximum(Ozone))"""
-elseif engine == "dplyr" && workload == "mutate"
+elseif engine == "TidyPolars" && workload == "mutate"
     """@dplyr d |>
         filter(dep_delay > 15) |>
         group_by(carrier, origin) |>
         mutate(anomaly = center(dep_delay), squared = square.(anomaly)) |>
         summarise(rows = n(), variance = mean(squared))"""
-elseif engine == "dplyr"
+elseif engine == "TidyPolars"
     """@dplyr d |>
         filter(dep_delay > 15) |>
         group_by(carrier, origin) |>

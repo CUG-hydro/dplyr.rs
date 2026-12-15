@@ -36,7 +36,7 @@ function verify(out)
     end
 end
 
-queries = if engine == "dplyr"
+queries = if engine == "TidyPolars"
     (
         across = """@dplyr d |>
             group_by(site) |>
@@ -60,7 +60,7 @@ queries = if engine == "dplyr"
         bind_rows = "@dplyr d bind_rows(extra)",
         bind_union = "@dplyr d bind_rows(extra)",
     )
-elseif engine == "meta"
+elseif engine == "DataFramesMeta.jl"
     (
         mutate = "@transform(d, :total = :x + :y)",
         across = "@combine(groupby(d, :site; sort=true), :x_sum = sum(:x), :y_sum = sum(:y))",

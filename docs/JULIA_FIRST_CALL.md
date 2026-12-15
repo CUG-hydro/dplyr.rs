@@ -83,10 +83,8 @@ precompile(arrange_builtin, (Vector{K},))
 在仓库根目录按[基准说明](../bench/README.md#复现)准备环境。使用 Julia 1.13.4、DataFrames 1.8.3、R dplyr 1.2.1，单线程，不使用自定义系统镜像。以下命令复测当前版本，先与 R 核对结果，再取 3 个新进程的首次中位数和同进程 21 次稳定执行的中位数：
 
 ```bash
-# 查看 python3 bench/verbs.py --help：新版用 TableAlgebra.jl，旧版用 pure。
-engine=pure
 for verb in mutate arrange; do
-    python3 bench/verbs.py --engine "$engine" --case "$verb" \
+    python3 bench/verbs.py --engine TableAlgebra.jl --case "$verb" \
         --rows 100000 --reps 3 --warm-reps 21
 done
 ```

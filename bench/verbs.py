@@ -16,18 +16,10 @@ CASES = (*FIGURE_CASES, "mutate_nested", "mutate_grouped", "mutate_mixed", "bind
          "summarize_multi", "arrange_mixed", "relocate_after")
 ENGINES = {
     "R dplyr": ["Rscript", "--vanilla", HERE / "verbs.R"],
-    "TidierData.jl": [*JULIA, HERE / "verbs.jl", "tidier"],
-    "TableAlgebra.jl": [*JULIA, HERE / "verbs.jl", "dplyr"],
-    "TableAlgebra.jl (pure)": [*JULIA, HERE / "verbs.jl", "pure"],
+    "TidierData.jl": [*JULIA, HERE / "verbs.jl", "TidierData.jl"],
+    "TidyPolars": [*JULIA, HERE / "verbs.jl", "TidyPolars"],
+    "TableAlgebra.jl": [*JULIA, HERE / "verbs.jl", "TableAlgebra.jl"],
 }
-ENGINE_CODES = {
-    "r": "R dplyr",
-    "tidier": "TidierData.jl",
-    "meta": "DataFramesMeta.jl",
-    "dplyr": "TableAlgebra.jl",
-    "pure": "TableAlgebra.jl (pure)",
-}
-
 
 def fixture(path, rows):
     rng = Random(19)
@@ -99,7 +91,7 @@ if __name__ == "__main__":
     parser.add_argument("--warm-reps", type=int, default=41, help="calls after one untimed warmup")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the 11 figure cases")
-    parser.add_argument("--engine", action="append", choices=ENGINE_CODES,
+    parser.add_argument("--engine", action="append", choices=(*ENGINES, "DataFramesMeta.jl"),
                         help="engine to measure; repeat to select several (default: all)")
     args = parser.parse_args()
     if min(args.rows, args.reps, args.warm_reps) < 1:
@@ -117,11 +109,11 @@ if __name__ == "__main__":
                   "| --- | --- | ---: | ---: | ---: |", sep="\n", flush=True)
         engines = ENGINES.copy()
         if args.dataframes_meta:
-            engines["DataFramesMeta.jl"] = [*JULIA, HERE / "verbs.jl", "meta"]
+            engines["DataFramesMeta.jl"] = [*JULIA, HERE / "verbs.jl", "DataFramesMeta.jl"]
         if args.engine:
-            selected = {ENGINE_CODES[code] for code in args.engine}
+            selected = set(args.engine)
             if "DataFramesMeta.jl" in selected and not args.dataframes_meta:
-                parser.error("--engine meta requires --dataframes-meta")
+                parser.error("--engine DataFramesMeta.jl requires --dataframes-meta")
             engines = {name: cmd for name, cmd in engines.items() if name in selected}
         for case in cases if args.case == "all" else (args.case,):
             measure(case, path, args, engines)

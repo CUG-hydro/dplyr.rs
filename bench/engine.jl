@@ -1,17 +1,17 @@
 engine, workload, mode, path, reps = ARGS
-const pure = engine == "pure"
+const pure = engine == "TableAlgebra.jl"
 if pure
     ENV["DPLYR_JL_LIBRARY"] = ""
-    engine = "dplyr"  # Use the exact same query definitions.
+    engine = "TidyPolars"  # Use the exact same query definitions.
 end
-if engine == "dplyr"
+if engine == "TidyPolars"
     using TableAlgebra, Libdl
     pure || using TidyPolars
     @assert any(contains("libdplyr_jl"), dllist()) == !pure
-elseif engine == "meta"
+elseif engine == "DataFramesMeta.jl"
     using DataFramesMeta
 else
-    @assert engine == "tidier"
+    @assert engine == "TidierData.jl"
     using TidierData
 end
 

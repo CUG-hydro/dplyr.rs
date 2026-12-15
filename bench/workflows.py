@@ -41,17 +41,17 @@ def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41,
     julia = [*JULIA, HERE / "workflows.jl"]
     standard = [
         ("R dplyr", r),
-        ("TidierData.jl", [*julia, "tidier", workload]),
-        ("TableAlgebra.jl", [*julia, "dplyr", workload]),
+        ("TidierData.jl", [*julia, "TidierData.jl", workload]),
+        ("TidyPolars", [*julia, "TidyPolars", workload]),
     ]
     if workload in EXAMPLES or workload == "huber":
-        standard.append(("TableAlgebra.jl (pure)", [*julia, "pure", workload]))
+        standard.append(("TableAlgebra.jl", [*julia, "TableAlgebra.jl", workload]))
     if dataframes_meta:
-        standard.append(("DataFramesMeta.jl", [*julia, "meta", workload]))
+        standard.append(("DataFramesMeta.jl", [*julia, "DataFramesMeta.jl", workload]))
     baseline_entry = None
     if baseline:
-        baseline_entry = ("TableAlgebra.jl (baseline)",
-                          [*JULIA, f"--project={baseline}", HERE / "workflows.jl", "dplyr", workload])
+        baseline_entry = ("TidyPolars (baseline)",
+                          [*JULIA, f"--project={baseline}", HERE / "workflows.jl", "TidyPolars", workload])
     header, expected = result(r, path)
     standard_names = {name for name, _ in standard}
     for name, cmd in [*standard[1:], *([baseline_entry] if baseline_entry else [])]:
@@ -136,22 +136,19 @@ if __name__ == "__main__":
     parser.add_argument("--baseline-project", type=Path, help="also compare a previous Julia package environment")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the five figure cases")
-    parser.add_argument("--engine", action="append", choices=("r", "tidier", "meta", "dplyr", "pure"),
+    parser.add_argument("--engine", action="append",
+                        choices=("R dplyr", "TidierData.jl", "DataFramesMeta.jl", "TidyPolars", "TableAlgebra.jl"),
                         help="engine to measure; repeat to select several (default: all)")
     args = parser.parse_args()
     if args.dataframes_meta and args.case not in ("examples", *EXAMPLES, "huber"):
         parser.error("--dataframes-meta requires --case examples, huber, or one of the four example names")
-    if args.engine and "meta" in args.engine and not args.dataframes_meta:
-        parser.error("--engine meta requires --dataframes-meta")
+    if args.engine and "DataFramesMeta.jl" in args.engine and not args.dataframes_meta:
+        parser.error("--engine DataFramesMeta.jl requires --dataframes-meta")
     if min(args.reps, *args.flight_copies) < 1:
         parser.error("reps and copy counts must be positive")
     if args.baseline_project and not (args.baseline_project / "Project.toml").is_file():
         parser.error("baseline project must contain Project.toml")
-    selected = None
-    if args.engine:
-        selected = { {"r": "R dplyr", "tidier": "TidierData.jl", "meta": "DataFramesMeta.jl",
-                      "dplyr": "TableAlgebra.jl", "pure": "TableAlgebra.jl (pure)"}[code]
-                     for code in args.engine }
+    selected = set(args.engine) if args.engine else None
     reps = 0 if args.verify_only else args.reps
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp)

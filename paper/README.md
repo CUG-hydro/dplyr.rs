@@ -92,15 +92,14 @@ python3 bench/workflows.py --case inventory --reps 5
 |---|---|
 | `code/` | Julia、Rust、R 示例，正确性核验与实验驱动。驱动在临时目录生成输入，不向源码目录写数据。 |
 | [`Figure2_TableAlgebra_speedup.svg`](Figures/Figure2_TableAlgebra_speedup.svg) | 图 4（也是 README 主图），沿用[四方历史对照](../bench/README.md#表操作10-万行四种执行方式对照)的 16 项任务，加入 DataFramesMeta.jl 后独立复测五种方式。 |
-| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。`r`、`meta`、`tidier`、`dplyr`、`pure` 分别指 R dplyr、DataFramesMeta.jl、TidierData.jl、TidyPolars 和 TableAlgebra.jl 路径。`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
+| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。列前缀 `R dplyr`、`DataFramesMeta.jl`、`TidierData.jl`、`TidyPolars`（Rust 后端）和 `TableAlgebra.jl`（纯 Julia）分别对应五种方式；`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
 | `results/` | 论文补充实验的进程级记录。`packed_keys.csv` 为每对进程的批次中位数（µs），`session.csv` 为每步耗时（ms），`rust.csv` 为进程内中位数（ns）。 |
 
-原始计时日志保留当时的名称 `dplyr.jl`；图 4 图例显示为 `TidyPolars` 和 `TableAlgebra.jl`。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
+当前日志与图 4 图例使用 `TidyPolars`（Rust 后端）和 `TableAlgebra.jl`（纯 Julia）；历史记录中的 `dplyr.jl` 是旧名。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
 
-在原复现步骤的临时 `DPLYR_BENCH_PROJECT` 中加入 DataFramesMeta.jl 0.15.7 后，按下列命令复测。驱动逐项校验结果，再轮换五种方式的启动次序。`$out/data` 是原步骤准备的示例数据目录。
+使用原复现步骤创建的临时 `DPLYR_BENCH_PROJECT`，按下列命令复测。驱动逐项校验结果，再轮换五种方式的启动次序。`$out/data` 是原步骤准备的示例数据目录。
 
 ```bash
-julia --startup-file=no --project="$DPLYR_BENCH_PROJECT" -e 'using Pkg; Pkg.add(PackageSpec(name="DataFramesMeta", version="0.15.7"))'
 python3 bench/verbs.py --case all --rows 100000 --reps 3 --warm-reps 21 --dataframes-meta > "$out/figure4-verbs.log"
 python3 bench/workflows.py --case examples --fixtures "$out/data" --reps 5 --dataframes-meta > "$out/figure4-workflows.log"
 python3 bench/workflows.py --case huber --reps 5 --dataframes-meta >> "$out/figure4-workflows.log"
@@ -108,9 +107,9 @@ python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.l
 cp "$out/queries.csv" paper/data/queries.csv
 ```
 
-只重测部分实现时，给 `bench/verbs.py` 和 `bench/workflows.py` 加 `--engine`（如 `--engine dplyr --engine pure`；可选 `r`、`tidier`、`meta`、`dplyr`、`pure`），再用 `python3 paper/code/figure4.py --existing paper/data/queries.csv "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"` 合并未重测列。
+旧版日志中的 `TableAlgebra.jl` 曾指允许调用 Rust 的路径，不能直接与新版日志混用。只重测部分实现时，给 `bench/verbs.py` 和 `bench/workflows.py` 加 `--engine`（如 `--engine TidyPolars --engine TableAlgebra.jl`；可选 `R dplyr`、`TidierData.jl`、`DataFramesMeta.jl`、`TidyPolars`、`TableAlgebra.jl`），再用 `python3 paper/code/figure4.py --existing paper/data/queries.csv "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"` 合并未重测列。
 
-在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R`（或加 `--paper`）从 `paper/data/queries.csv` 重绘图 4。上述命令在临时目录生成原始日志，并转换为 `paper/data/queries.csv`；正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新。
+在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R` 从 `paper/data/queries.csv` 重绘图 4；加 `--figures` 生成含 dplyr-rs 的六方扩展图。上述命令在临时目录生成原始日志，并转换为 `paper/data/queries.csv`；正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新。
 
 ### 含独立 Rust 路径的扩展图
 

@@ -1,6 +1,6 @@
 # TableAlgebra.jl 性能对照
 
-[主基准](../paper/README.md#文件与统计口径)对照五种执行方式。本页保留[四方历史对照](#表操作10-万行四种执行方式对照)：R dplyr、TidierData.jl、TidyPolars 及 TableAlgebra.jl。历史记录中的 `dplyr.jl` 是本包旧名。默认路径可调用 Rust，但并非每条查询都调用；纯 Julia 路径禁用动态库，每个宏都加 `julia_only=true`。两者共用查询定义。Apple M5 Max，单线程，普通包，无自定义系统镜像。各实现读取相同输入，先核对结果，再计时。其余历史实验保留各自的对照组。
+[主基准](../paper/README.md#文件与统计口径)对照五种执行方式。本页保留[四方历史对照](#表操作10-万行四种执行方式对照)：R dplyr、TidierData.jl、TidyPolars 及 TableAlgebra.jl。TidyPolars 路径可调用 Rust，但并非每条查询都调用；TableAlgebra.jl 为纯 Julia，禁用动态库，每个宏都加 `julia_only=true`。两者共用查询定义。历史记录中的 `dplyr.jl` 是旧名。Apple M5 Max，单线程，普通包，无自定义系统镜像。各实现读取相同输入，先核对结果，再计时。其余历史实验保留各自的对照组。
 
 ## 真实数据工作流
 
@@ -105,13 +105,13 @@ dplyr.jl 首次比向量化 R 少用约 1.36 秒；稳定时两种 Julia 实现�
 
 | 查询 | R dplyr | TidierData.jl | TidyPolars | TableAlgebra.jl | 该轮优化前 dplyr.jl |
 |---|---:|---:|---:|---:|---:|
-| `species`（9 行） | 6.935 / 1.572 / 191.0 | 2967.755 / 0.094 / 464.3 | 8.750 / 0.041 / 421.6 | 7.448 / 0.014 / 363.4 | 82.714 / 0.048 / 359.2 |
-| `hurricanes`（140 行） | 9.365 / 3.765 / 193.4 | 3283.313 / 0.481 / 472.0 | 10.557 / 0.348 / 438.0 | 7.202 / 0.362 / 367.2 | 91.474 / 0.425 / 368.8 |
-| `annual_peaks`（57 行） | 9.535 / 2.979 / 198.3 | 4539.029 / 0.370 / 493.3 | 8.197 / 0.163 / 439.0 | 7.519 / 0.095 / 368.0 | 162.966 / 0.281 / 371.3 |
-| `strong_winds`（5,246 行） | 5.555 / 0.754 / 194.5 | 1963.723 / 0.120 / 419.0 | 7.288 / 0.049 / 426.6 | 8.638 / 0.047 / 367.9 | — |
-| `huber`（模拟数据，1,000 行结果） | 69.323 / 50.813 / 290.1 | 2018.599 / 7.061 / 463.6 | 22.312 / 7.080 / 460.6 | 39.657 / 7.055 / 401.0 | — |
+| `species`（9 行） | 6.935 / 1.572 / 191.0 | 2967.755 / 0.094 / 464.3 | 9.928 / 0.052 / 421.1 | 7.242 / 0.013 / 362.8 | 82.714 / 0.048 / 359.2 |
+| `hurricanes`（140 行） | 9.365 / 3.765 / 193.4 | 3283.313 / 0.481 / 472.0 | 10.097 / 0.331 / 437.8 | 8.050 / 0.350 / 367.0 | 91.474 / 0.425 / 368.8 |
+| `annual_peaks`（57 行） | 9.535 / 2.979 / 198.3 | 4539.029 / 0.370 / 493.3 | 7.061 / 0.154 / 437.8 | 5.993 / 0.096 / 366.6 | 162.966 / 0.281 / 371.3 |
+| `strong_winds`（5,246 行） | 5.555 / 0.754 / 194.5 | 1963.723 / 0.120 / 419.0 | 2.328 / 0.040 / 424.8 | 2.444 / 0.041 / 365.3 | — |
+| `huber`（模拟数据，1,000 行结果） | 69.323 / 50.813 / 290.1 | 2018.599 / 7.061 / 463.6 | 25.166 / 7.234 / 460.7 | 41.348 / 7.301 / 399.6 | — |
 
-TidyPolars 路径首次有 2/5 项快于 R，TableAlgebra.jl 路径有 3/5 项；两者首次均有 5/5 项快于 TidierData。稳定执行时，TidyPolars 路径有 5/5 项快于 R、4/5 项快于 TidierData，TableAlgebra.jl 路径均为 5/5 项。TableAlgebra.jl 路径让多个汇总列共用一份分组行号，筛选后再排序。物种统计和飓风统计的首次耗时分别为 7.448 和 7.202 ms，比 TidyPolars 路径分别快 1.302 和 3.355 ms。TidierData.jl、TidyPolars 和 TableAlgebra.jl 在 Huber 的稳定耗时分别为 7.061、7.080 和 7.055 ms，相差不到 0.03 ms，不据此判定快慢。
+TidyPolars 路径首次有 3/5 项快于 R，TableAlgebra.jl 路径有 4/5 项；两者首次均有 5/5 项快于 TidierData。稳定执行时，TidyPolars 路径有 5/5 项快于 R、4/5 项快于 TidierData，TableAlgebra.jl 路径同样为 5/5 和 4/5 项。TableAlgebra.jl 路径让多个汇总列共用一份分组行号，筛选后再排序。物种统计和飓风统计的首次耗时分别为 7.242 和 8.050 ms，比 TidyPolars 路径分别快 2.686 和 2.047 ms。TidierData.jl、TidyPolars 和 TableAlgebra.jl 在 Huber 的稳定耗时分别为 7.061、7.234 和 7.301 ms，相差不超过 0.25 ms，不据此判定快慢。
 
 **中间表复制。** 在无元数据、由普通数值或字符串向量组成的未分组表上，连续的静态 `rename` 和 `select` 之间若只有内置的列与常量比较，中间步骤可借用列，最后一步再复制结果。单独调用仍返回独立列。自定义选择器、重绑定的比较运算符和分组表沿用原路径。用 `python3 bench/workflows.py --case strong_winds --reps 5` 可单独复测。
 
@@ -173,27 +173,27 @@ TidyPolars 路径首次有 2/5 项快于 R，TableAlgebra.jl 路径有 3/5 项�
 
 ![R dplyr、DataFramesMeta.jl、TidierData.jl、TidyPolars 与 TableAlgebra.jl 的首次和稳定耗时（ms，对数轴）：虚线左侧为 11 项单动词，右侧为 5 项工作流。](../paper/Figures/Figure2_TableAlgebra_speedup.svg)
 
-虚线左侧为 11 项单动词，右侧为[五项工作流](#组合查询文档案例与-huber-回归)。图中 16 项均按原输入和计时口径在本轮复测。输入规模不同，不宜横向比较不同任务的耗时。红框对两条 TableAlgebra.jl 路径使用相同标准：首次耗时至少为 R 的 10 倍，或稳定耗时高于 R 和 TidierData 中较快者。
+虚线左侧为 11 项单动词，右侧为[五项工作流](#组合查询文档案例与-huber-回归)。图中 16 项均按原输入和计时口径在本轮复测。输入规模不同，不宜横向比较不同任务的耗时。红框对 TidyPolars 与 TableAlgebra.jl 两条路径使用相同标准：首次耗时至少为 R dplyr 的 10 倍，或稳定耗时高于 R dplyr、TidierData.jl 与 DataFramesMeta.jl 三者中最快者。
 
-[Full-size chart](../paper/Figures/Figure2_TableAlgebra_speedup.svg) · [Plot script](plot_verbs.R) (`Rscript bench/plot_verbs.R --paper` from the repository root)
+[Full-size chart](../paper/Figures/Figure2_TableAlgebra_speedup.svg) · [Plot script](plot_verbs.R) (`Rscript bench/plot_verbs.R` from the repository root)
 
 `python3 bench/verbs.py --case <动词> --rows 100000 --reps 3 --warm-reps 21`。Apple M5 Max，单线程，R 4.6.2 / dplyr 1.2.1，Julia 1.13.4 / DataFrames 1.8.3 / TidierData 0.17.2。各格依次为首次执行 ms／稳定执行 ms／新进程峰值 MiB。首次取 3 个新进程的中位数，包含解析、宏展开、首次 JIT 和结果构造，不含包加载和输入准备；稳定取同一进程 21 次单次查询的中位数。
 
 | 查询 | R dplyr | TidierData.jl | TidyPolars | TableAlgebra.jl |
 |---|---:|---:|---:|---:|
-| `mutate`，逐行新增列 total = x + y | 2.816 / 0.380 / 199.9 | 964.403 / 0.182 / 404.4 | 7.367 / 0.266 / 436.6 | 3.260 / 0.373 / 376.2 |
-| 分组 `across`，两列求和 | 9.411 / 2.252 / 208.7 | 1937.984 / 0.919 / 444.8 | 1.213 / 0.472 / 433.7 | 1.100 / 0.464 / 373.3 |
-| `select` 三列 | 3.594 / 0.245 / 203.7 | 571.282 / 0.186 / 385.4 | 0.592 / 0.152 / 435.8 | 0.476 / 0.111 / 373.8 |
-| `summarize`，对 x 列求和 | 3.037 / 0.227 / 201.5 | 888.637 / 0.013 / 396.4 | 0.564 / 0.010 / 431.0 | 1.690 / 0.011 / 373.3 |
-| `rename` 两列 | 3.179 / 0.232 / 201.5 | 559.858 / 0.131 / 384.3 | 4.625 / 0.264 / 434.9 | 0.532 / 0.126 / 374.2 |
-| `arrange`，按 x、y 升序排列 | 4.635 / 1.619 / 211.2 | 940.781 / 8.249 / 433.1 | 7.279 / 0.697 / 435.3 | 2.325 / 0.980 / 376.2 |
-| `relocate`，将 w 移到首列 | 3.169 / 0.220 / 204.9 | 408.411 / 0.190 / 375.9 | 4.542 / 0.208 / 435.3 | 0.579 / 0.137 / 374.7 |
-| 两键加权 `count` | 8.060 / 2.788 / 203.2 | 2773.635 / 1.230 / 469.4 | 1.146 / 0.386 / 432.7 | 1.038 / 0.406 / 373.3 |
-| 独立 `group_by`，两键 | 4.327 / 1.520 / 201.5 | 996.052 / 1.027 / 428.0 | 1.621 / 0.877 / 434.3 | 1.407 / 0.879 / 373.2 |
-| `left_join`，连接 37 行查找表 | 5.602 / 3.089 / 213.6 | 1312.440 / 2.178 / 437.3 | 2.099 / 1.599 / 439.0 | 2.110 / 1.440 / 379.5 |
-| `bind_rows`，追加 1 000 行 | 0.990 / 0.564 / 204.0 | 132.677 / 0.531 / 366.2 | 4.501 / 0.135 / 435.6 | 0.597 / 0.228 / 374.7 |
+| `mutate`，逐行新增列 total = x + y | 2.816 / 0.380 / 199.9 | 964.403 / 0.182 / 404.4 | 7.364 / 0.212 / 436.5 | 2.071 / 0.289 / 375.9 |
+| 分组 `across`，两列求和 | 9.411 / 2.252 / 208.7 | 1937.984 / 0.919 / 444.8 | 1.206 / 0.486 / 432.8 | 1.205 / 0.478 / 373.4 |
+| `select` 三列 | 3.594 / 0.245 / 203.7 | 571.282 / 0.186 / 385.4 | 0.556 / 0.151 / 433.2 | 0.602 / 0.211 / 375.0 |
+| `summarize`，对 x 列求和 | 3.037 / 0.227 / 201.5 | 888.637 / 0.013 / 396.4 | 0.556 / 0.010 / 431.0 | 0.666 / 0.010 / 373.1 |
+| `rename` 两列 | 3.179 / 0.232 / 201.5 | 559.858 / 0.131 / 384.3 | 4.493 / 0.177 / 435.2 | 0.539 / 0.154 / 376.3 |
+| `arrange`，按 x、y 升序排列 | 4.635 / 1.619 / 211.2 | 940.781 / 8.249 / 433.1 | 6.868 / 0.733 / 435.7 | 1.353 / 0.743 / 375.8 |
+| `relocate`，将 w 移到首列 | 3.169 / 0.220 / 204.9 | 408.411 / 0.190 / 375.9 | 0.707 / 0.144 / 435.4 | 0.619 / 0.214 / 376.6 |
+| 两键加权 `count` | 8.060 / 2.788 / 203.2 | 2773.635 / 1.230 / 469.4 | 1.042 / 0.392 / 432.1 | 1.042 / 0.412 / 373.7 |
+| 独立 `group_by`，两键 | 4.327 / 1.520 / 201.5 | 996.052 / 1.027 / 428.0 | 1.731 / 0.932 / 434.0 | 1.615 / 0.857 / 376.0 |
+| `left_join`，连接 37 行查找表 | 5.602 / 3.089 / 213.6 | 1312.440 / 2.178 / 437.3 | 2.132 / 1.848 / 439.6 | 2.052 / 1.424 / 378.5 |
+| `bind_rows`，追加 1 000 行 | 0.990 / 0.564 / 204.0 | 132.677 / 0.531 / 366.2 | 4.505 / 0.114 / 435.2 | 0.554 / 0.146 / 375.8 |
 
-十一项结果的列名、数值及行顺序均逐行一致；独立分组另核对分组键、组顺序及组内行号。为保证同序，TidierData 查询对 `across`、`count` 的结果和分组视图按键排序，连接结果按输入行号排序。按中位数计，TidyPolars 路径首次有 6/11 项快于 R，TableAlgebra.jl 路径有 10/11 项；两条路径首次均有 11/11 项快于 TidierData。稳定执行时，TidyPolars 路径分别有 10/11 和 8/11 项快于 R 和 TidierData；TableAlgebra.jl 路径分别有 11/11 和 10/11 项。`rename` 和 `relocate` 的两条路径共用同一实现，列复制耗时随进程波动，不据单轮结果判定二者快慢。
+十一项结果的列名、数值及行顺序均逐行一致；独立分组另核对分组键、组顺序及组内行号。为保证同序，TidierData 查询对 `across`、`count` 的结果和分组视图按键排序，连接结果按输入行号排序。按中位数计，TidyPolars 路径首次有 7/11 项快于 R，TableAlgebra.jl 路径有 11/11 项；两条路径首次均有 11/11 项快于 TidierData。稳定执行时，TidyPolars 路径分别有 11/11 和 9/11 项快于 R 和 TidierData；TableAlgebra.jl 路径分别有 11/11 和 7/11 项。`mutate` 与 `arrange` 的 TableAlgebra.jl 一列取 3 轮同口径复测（每轮 3 个新进程、21 次稳定执行）的中位数。`rename` 和 `relocate` 的两条路径共用同一实现，列复制耗时随进程波动，不据单轮结果判定二者快慢。
 
 单步新增列的 `mutate` 仍复制所有输入列。分段诊断中，垃圾回收落在查询内时可增加约 3.4 ms；`bind_rows`、`rename` 和 `relocate` 已基本不触发方法 JIT。诊断不改变主图的计时边界。历史上另用 3 对新进程复测稳定执行，每进程取 21 次的中位数，dplyr.jl 为 0.192、0.175、0.154 ms，TidierData.jl 为 0.156、0.329、0.360 ms。两者快慢随轮次变化，不能据图中单次对照认定稳定领先。追加复测不入图。
 
@@ -203,7 +203,7 @@ TidyPolars 路径首次有 2/5 项快于 R，TableAlgebra.jl 路径有 3/5 项�
 
 ## 汇总、排序与列移动：执行路径
 
-无分组 `summarize` 在共享执行器按规约计划选路，单动词和组合查询使用相同规则。普通及定步长视图中的 `Int64` 列可直接求极值；求和与均值在累加时对整数绝对值按位取或，得到最大绝对值的上界；若上界过大，再检查实际极值。`Int64` 求和不转浮点数：有溢出风险时改用 `Int128` 累加，仅在最终有效和越界时抛错。均值另检查浮点精度。两条 TableAlgebra.jl 路径共用该整列归约，不能使用时，纯 Julia 路径改用通用 Julia 汇总。
+无分组 `summarize` 在共享执行器按规约计划选路，单动词和组合查询使用相同规则。普通及定步长视图中的 `Int64` 列可直接求极值；求和与均值在累加时对整数绝对值按位取或，得到最大绝对值的上界；若上界过大，再检查实际极值。`Int64` 求和不转浮点数：有溢出风险时改用 `Int128` 累加，仅在最终有效和越界时抛错。均值另检查浮点精度。TidyPolars 与 TableAlgebra.jl 两条路径共用该整列归约，不能使用时，纯 Julia 路径改用通用 Julia 汇总。
 
 `arrange` 在间接索引的行视图上只收集排序键，避免每次比较都回查父表；不复制整张输入表来排序。对值域紧凑的整数键作稳定计数排序。混排重复字符串时，先按字典序给不同标签编号，再使用同一排序路径；标签过多或键含缺失值时不强制编码。一般内置类型只在前序键并列的行中比较下一键，自定义类型保留原比较逻辑。`relocate` 只解析一次字面列名，再按输入表的列号排出目标顺序，一次复制所有列，不与输入共享列。宽表对照（16 行、512 列，移动每四列中的一列）中，稳定耗时由 114.7 降至 71.8 µs，单次分配由 211 降至 154 kB。窄而长的表主要耗时在列复制，不能按此比例外推。
 
@@ -357,7 +357,8 @@ julia --startup-file=no --project="$DPLYR_BENCH_PROJECT" -e '
     Pkg.develop(path="julia")
     Pkg.develop(path="TidyPolars")
     Pkg.add([PackageSpec(name="DataFrames", version="1.8.3"),
-             PackageSpec(name="TidierData", version="0.17.2")])
+             PackageSpec(name="TidierData", version="0.17.2"),
+             PackageSpec(name="DataFramesMeta", version="0.15.7")])
     using TableAlgebra, TidyPolars
     @assert realpath(pathof(TableAlgebra)) == realpath("julia/src/TableAlgebra.jl")
     @assert realpath(pathof(TidyPolars)) == realpath("TidyPolars/src/TidyPolars.jl")'
@@ -405,7 +406,7 @@ for case in hurricanes annual_peaks; do
 done | tee "$out/baseline.log"
 ```
 
-**5. 更新图。** 先用 `python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"` 汇总日志，再复制为 `paper/data/queries.csv`。只重测部分实现时，在第 2、3 步加 `--engine`（如 `--engine dplyr --engine pure`），并给上一条命令加 `--existing paper/data/queries.csv` 合并旧列。`Rscript --vanilla bench/plot_verbs.R` 从该 CSV 生成 `paper/Figures/Figure2_TableAlgebra_speedup.svg`，**不会运行基准**。检查图中 11＋5 项、两个面板、五个图例和 160 个数据点，再运行 `git diff --check`。复现要求语义和计时边界一致，不要求毫秒数完全相同。
+**5. 更新图。** 先用 `python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"` 汇总日志，再复制为 `paper/data/queries.csv`。只重测部分实现时，在第 2、3 步加 `--engine`（如 `--engine TidyPolars --engine TableAlgebra.jl`；可选 `R dplyr`、`TidierData.jl`、`DataFramesMeta.jl`、`TidyPolars`、`TableAlgebra.jl`），并给上一条命令加 `--existing paper/data/queries.csv` 合并旧列。`Rscript --vanilla bench/plot_verbs.R` 从该 CSV 生成 `paper/Figures/Figure2_TableAlgebra_speedup.svg`，**不会运行基准**。检查图中 11＋5 项、两个面板、五个图例和 160 个数据点，再运行 `git diff --check`。复现要求语义和计时边界一致，不要求毫秒数完全相同。
 
 ### 其他基准：数值、字符串与系统镜像
 
