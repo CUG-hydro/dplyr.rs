@@ -25,7 +25,7 @@ using Pkg; Pkg.add(url="https://github.com/CUG-hydro/dplyr.rs.git", subdir="Tidy
 - **查询写法**：单步把表放在第一个参数，如 `@dplyr summarise(df, avg=mean(Q); by=site)`；多步用 `|>` 串联。`by` 对应 R 的 `.by`，分组只在当前操作内生效。
 - **执行方式**：主包只用 Julia 执行；加载 [TidyPolars.jl](TidyPolars/README.md) 后默认路径可调用 Rust。加上 `julia_only=true` 即可让当前查询全程在 Julia 执行，例如 `@dplyr julia_only=true df |> group_by(site) |> summarise(peak=maximum(Q))`。
 - **待对齐 R dplyr**：单次 `across` 应用多个函数，以及连接的默认重名后缀。参见[逐项清单](julia/README.md#与-tidierdatajl-对照)。
-- **性能**：论文基准比较 R dplyr、DataFramesMeta.jl、TidierData.jl、TidyPolars 及 TableAlgebra.jl 五种执行方式，覆盖 10 万行上的 11 项单动词与 5 项工作流。首次与稳定耗时分别报告，见[实测数据](paper/data/queries.csv)和[复现步骤](paper/README.md#文件与统计口径)。
+- **性能**：论文基准比较 R dplyr、DataFramesMeta.jl、TidierData.jl、TidyPolars 及 TableAlgebra.jl 五种执行方式，覆盖 10 万行上的 11 项单动词与 5 项工作流。首次与稳定耗时分别报告，见[实测结果](paper/Figures/Figure2_TableAlgebra_speedup.svg)和[复现步骤](paper/README.md#文件与统计口径)。
 
 [库存补货模拟](bench/README.md#蒙特卡洛模拟库存补货策略)展示了在分组查询中运行自定义 Julia 数值循环的收益。对 120 个模拟商品做同语义查询（单线程），dplyr.jl 首次用时 **0.37 秒**，向量化 R dplyr **1.74 秒**，TidierData.jl **2.06 秒**。稳定执行时，两种 Julia 实现均约 **0.10 秒**，R 为 **1.73 秒**。
 

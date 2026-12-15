@@ -92,7 +92,7 @@ python3 bench/workflows.py --case inventory --reps 5
 |---|---|
 | `code/` | Julia、Rust、R 示例，正确性核验与实验驱动。驱动在临时目录生成输入，不向源码目录写数据。 |
 | [`Figure2_TableAlgebra_speedup.svg`](Figures/Figure2_TableAlgebra_speedup.svg) | 图 4（也是 README 主图），沿用[四方历史对照](../bench/README.md#表操作10-万行四种执行方式对照)的 16 项任务，加入 DataFramesMeta.jl 后独立复测五种方式。 |
-| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。列前缀 `R dplyr`、`DataFramesMeta.jl`、`TidierData.jl`、`TidyPolars`（Rust 后端）和 `TableAlgebra.jl`（纯 Julia）分别对应五种方式；`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
+| `data/queries.csv`（本地生成） | 11 项单动词与 5 项工作流的复测结果。列前缀 `R dplyr`、`DataFramesMeta.jl`、`TidierData.jl`、`TidyPolars`（Rust 后端）和 `TableAlgebra.jl`（纯 Julia）分别对应五种方式；`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
 | `results/` | 论文补充实验的进程级记录。`packed_keys.csv` 为每对进程的批次中位数（µs），`session.csv` 为每步耗时（ms），`rust.csv` 为进程内中位数（ns）。 |
 
 当前日志与图 4 图例使用 `TidyPolars`（Rust 后端）和 `TableAlgebra.jl`（纯 Julia）；历史记录中的 `dplyr.jl` 是旧名。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
@@ -104,6 +104,7 @@ python3 bench/verbs.py --case all --rows 100000 --reps 3 --warm-reps 21 --datafr
 python3 bench/workflows.py --case examples --fixtures "$out/data" --reps 5 --dataframes-meta > "$out/figure4-workflows.log"
 python3 bench/workflows.py --case huber --reps 5 --dataframes-meta >> "$out/figure4-workflows.log"
 python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"
+mkdir -p paper/data
 cp "$out/queries.csv" paper/data/queries.csv
 ```
 
