@@ -3,14 +3,14 @@
 !/.gitignore
 !/README.md
 !/references.bib
-!/verbs.svg
+!/Figures/
+/Figures/*
+!/Figures/Figure2_TableAlgebra_speedup.svg
 !/code/
 /code/*
 !/code/dplyr_rs.py
 !/code/figure4.py
 !/data/
 /data/*
-!/data/queries.csv
 !/results/
 /results/*
-!/results/queries_rs.csv

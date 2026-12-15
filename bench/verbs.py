@@ -20,6 +20,13 @@ ENGINES = {
     "TableAlgebra.jl": [*JULIA, HERE / "verbs.jl", "dplyr"],
     "TableAlgebra.jl (pure)": [*JULIA, HERE / "verbs.jl", "pure"],
 }
+ENGINE_CODES = {
+    "r": "R dplyr",
+    "tidier": "TidierData.jl",
+    "meta": "DataFramesMeta.jl",
+    "dplyr": "TableAlgebra.jl",
+    "pure": "TableAlgebra.jl (pure)",
+}
 
 
 def fixture(path, rows):
@@ -55,17 +62,15 @@ def result(cmd, path, case):
     return header, rows, membership
 
 
-def measure(case, path, args):
-    engines = ENGINES.copy()
-    if args.dataframes_meta:
-        engines["DataFramesMeta.jl"] = [*JULIA, HERE / "verbs.jl", "meta"]
+def measure(case, path, args, engines):
     commands = [[*cmd, case] for cmd in engines.values()]
-    expected = result(commands[0], path, case)
-    for name, cmd in zip(list(engines)[1:], commands[1:]):
+    expected = result([*ENGINES["R dplyr"], case], path, case)
+    for name, cmd in zip(engines, commands):
+        if name == "R dplyr":
+            continue
         got = result(cmd, path, case)
         assert got == expected, (case, name, "output or grouping differs from R dplyr")
-    count = "five" if args.dataframes_meta else "four"
-    print(f"{case}: all {count} results match.", flush=True)
+    print(f"{case}: all {len(engines)} results match.", flush=True)
     if args.verify_only:
         return
 
@@ -94,6 +99,8 @@ if __name__ == "__main__":
     parser.add_argument("--warm-reps", type=int, default=41, help="calls after one untimed warmup")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the 11 figure cases")
+    parser.add_argument("--engine", action="append", choices=ENGINE_CODES,
+                        help="engine to measure; repeat to select several (default: all)")
     args = parser.parse_args()
     if min(args.rows, args.reps, args.warm_reps) < 1:
         parser.error("rows and rep counts must be positive")
@@ -108,5 +115,13 @@ if __name__ == "__main__":
                   f"and {args.warm_reps} warm samples.")
             print("| Case | Engine | First execution (ms) | Warm (ms) | Peak cold RSS (MiB) |",
                   "| --- | --- | ---: | ---: | ---: |", sep="\n", flush=True)
+        engines = ENGINES.copy()
+        if args.dataframes_meta:
+            engines["DataFramesMeta.jl"] = [*JULIA, HERE / "verbs.jl", "meta"]
+        if args.engine:
+            selected = {ENGINE_CODES[code] for code in args.engine}
+            if "DataFramesMeta.jl" in selected and not args.dataframes_meta:
+                parser.error("--engine meta requires --dataframes-meta")
+            engines = {name: cmd for name, cmd in engines.items() if name in selected}
         for case in cases if args.case == "all" else (args.case,):
-            measure(case, path, args)
+            measure(case, path, args, engines)

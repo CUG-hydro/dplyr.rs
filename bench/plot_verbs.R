@@ -1,16 +1,15 @@
-# Run from the repository root: Rscript bench/plot_verbs.R [--paper | --figures]
+# Run from the repository root: Rscript bench/plot_verbs.R [--figures]
 library(ggplot2)
 library(xml2)
 
 args <- commandArgs(trailingOnly = TRUE)
 figures <- "--figures" %in% args
-paper <- figures || "--paper" %in% args
 colours <- c("R dplyr" = "#2169AE", "TidierData.jl" = "#CB3C33",
-             "TableAlgebra.jl (default)" = "#00785E", "TableAlgebra.jl (pure Julia)" = "#8346B5")
-if (paper) colours <- append(colours, c("DataFramesMeta.jl" = "#A86D00"), after = 2L)
+             "TidyPolars" = "#00785E", "TableAlgebra.jl" = "#8346B5")
+colours <- append(colours, c("DataFramesMeta.jl" = "#A86D00"), after = 2L)
 engine_codes <- c("r", "tidier", "meta", "dplyr", "pure")
 if (figures) {
-  colours["TableAlgebra.jl (default)"] <- "#7B8187"
+  colours["TidyPolars"] <- "#7B8187"
   order <- c(1L, 3L, 2L, 4L, 5L)
   colours <- c(colours[order], "dplyr-rs" = "#00785E")
   names(colours)[2] <- "DFMeta.jl"
@@ -18,39 +17,12 @@ if (figures) {
 }
 phases <- c("First execution", "Repeated execution")
 
-# Read the published table so the figure has no separate copy of the timings.
-read_timings <- function(lines, heading) {
-  start <- which(lines == heading)
-  stopifnot(length(start) == 1L)
-  section <- tail(lines, -start)
-  end <- match(TRUE, startsWith(section, "## "), nomatch = length(section) + 1L)
-  rows <- grep("^\\|[^|]*`", head(section, end - 1L), value = TRUE)
-  cells <- do.call(rbind, strsplit(rows, "|", fixed = TRUE))
-  verbs <- sub(".*`([^`]+)`.*", "\\1", cells[, 2])
-  stopifnot(length(verbs) > 0L, !anyDuplicated(verbs))
-
-  engine_timings <- function(i) {
-    times <- read.table(
-      text = cells[, i + 2L], sep = "/", col.names = c("first", "warm", "rss")
-    )
-    data.frame(
-      task = factor(rep(verbs, each = 2), levels = verbs),
-      engine = factor(names(colours)[i], levels = names(colours)),
-      phase = factor(rep(phases, length(verbs)), levels = phases),
-      ms = as.vector(rbind(times$first, times$warm))
-    )
-  }
-  data <- do.call(rbind, lapply(seq_along(colours), engine_timings))
-  stopifnot(all(is.finite(data$ms)), all(data$ms > 0))
-  data
-}
-
 slow_queries <- function(data) {
   peers <- subset(data, engine == "R dplyr" |
                     (phase == "Repeated execution" & engine %in% c("TidierData.jl", "DataFramesMeta.jl")))
   ref <- aggregate(ms ~ task + phase, peers, min)
   times <- merge(
-    subset(data, startsWith(as.character(engine), "TableAlgebra.jl")), ref,
+    subset(data, engine %in% c("TidyPolars", "TableAlgebra.jl")), ref,
     by = c("task", "phase"), suffixes = c("", "_ref")
   )
   subset(times, ifelse(phase == "First execution", ms >= 10 * ms_ref, ms > ms_ref))
@@ -102,7 +74,7 @@ write_plot <- function(figure, path, n_tasks, width = n_tasks + 3.5, height = 7.
 
   for (engine in names(colours)) {
     colour <- colours[[engine]]
-    size <- if (!paper) 14 else if (figures && engine == "TableAlgebra.jl (pure Julia)") 11 else 8.5
+    size <- if (figures && engine == "TableAlgebra.jl") 11 else 8.5
     symbol <- switch(engine, "R dplyr" = "#r-logo", "dplyr-rs" = "#rust", "#julia-dots")
     selector <- sprintf(".//d1:circle[contains(@style, 'fill: %s;')]", colour)
     points <- xml_find_all(doc, selector, ns)
@@ -118,34 +90,25 @@ write_plot <- function(figure, path, n_tasks, width = n_tasks + 3.5, height = 7.
   write_xml(doc, path)
 }
 
-if (paper) {
-  # Figure 4 and the manuscript tables share one measurement snapshot.
-  queries <- read.csv("paper/data/queries.csv")
-  stopifnot(nrow(queries) == 16L, !anyDuplicated(queries$case))
-  if (figures) {
-    rust <- read.csv("paper/results/queries_rs.csv")
-    stopifnot(identical(unique(rust$case), queries$case))
-    for (phase in c("first", "warm")) {
-      rows <- rust[rust$phase == phase, ]
-      samples <- split(rows$ms, rows$case)
-      queries[[paste0("rust_", phase)]] <- vapply(samples[queries$case], median, numeric(1))
-    }
+# Figure 4 and the manuscript tables share one measurement snapshot.
+queries <- read.csv("paper/data/queries.csv")
+stopifnot(nrow(queries) == 16L, !anyDuplicated(queries$case))
+if (figures) {
+  rust <- read.csv("paper/results/queries_rs.csv")
+  stopifnot(identical(unique(rust$case), queries$case))
+  for (phase in c("first", "warm")) {
+    rows <- rust[rust$phase == phase, ]
+    samples <- split(rows$ms, rows$case)
+    queries[[paste0("rust_", phase)]] <- vapply(samples[queries$case], median, numeric(1))
   }
-  data <- expand.grid(task = queries$case, engine = names(colours), phase = phases)
-  columns <- outer(engine_codes, c("first", "warm"), paste, sep = "_")
-  data$ms <- unlist(queries[as.vector(columns)], use.names = FALSE)
-  stopifnot(all(is.finite(data$ms)), all(data$ms > 0))
-  n_single <- 11L
-} else {
-  lines <- readLines("bench/README.md", encoding = "UTF-8")
-  single <- read_timings(lines, "## 表操作：10 万行四种执行方式对照")
-  workflows <- read_timings(lines, "## 组合查询：文档案例与 Huber 回归")
-  n_single <- nlevels(single$task)
-  stopifnot(n_single == 11L, nlevels(workflows$task) == 5L)
-  data <- rbind(single, workflows)
 }
+data <- expand.grid(task = queries$case, engine = names(colours), phase = phases)
+columns <- outer(engine_codes, c("first", "warm"), paste, sep = "_")
+data$ms <- unlist(queries[as.vector(columns)], use.names = FALSE)
+stopifnot(all(is.finite(data$ms)), all(data$ms > 0))
+n_single <- 11L
 # Center each set of markers on its operation.
-offset <- if (figures) 0.15 else if (paper) 0.2 else 0.23
+offset <- if (figures) 0.15 else 0.2
 data$x <- as.integer(data$task) + offset * (as.integer(data$engine) - (length(colours) + 1) / 2)
 verbs <- levels(data$task)
 flags <- if (!figures) slow_queries(data) else data[FALSE, ]
@@ -153,7 +116,7 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
   geom_vline(xintercept = n_single + 0.5, linetype = "dashed", colour = "grey50") +
   geom_point(size = 4) +
   geom_point(
-    data = flags, shape = 0, size = if (paper) 3.6 else 5.6, stroke = 1,
+    data = flags, shape = 0, size = 3.6, stroke = 1,
     colour = "#C52227", show.legend = FALSE
   ) +
   facet_wrap(~phase, ncol = 1, scales = "free_y", axes = "all_x") +
@@ -168,6 +131,7 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
     expand = expansion(mult = 0.09)
   ) +
   scale_colour_manual(values = colours) +
+  guides(colour = guide_legend(nrow = 1, byrow = TRUE)) +
   labs(
     title = "Single verbs (left) and workflows (right)",
     subtitle = paste(
@@ -192,28 +156,19 @@ figure <- ggplot(data, aes(x, ms, colour = engine)) +
     plot.caption = element_text(hjust = 0)
   )
 
-if (paper) {
-  figure <- figure +
-    labs(title = NULL, subtitle = NULL, caption = NULL, x = NULL, colour = NULL) +
-    theme(
-      legend.position = "top",
-      legend.margin = margin(),
-      legend.box.spacing = grid::unit(2, "pt"),
-      legend.text = element_text(size = if (figures) 12 else 13),
-      strip.text = element_text(size = 14),
-      # Separate tasks without splitting the markers within each task.
-      panel.grid.major.x = element_blank(),
-      panel.grid.minor.x = element_line(colour = "grey85"),
-      axis.text = element_text(size = 13),
-      axis.text.x = element_text(angle = 45, hjust = 1)
-    )
-  path <- if (figures) "paper/figures-queries.svg" else "paper/verbs.svg"
-  write_plot(figure, path, length(verbs), width = 10.5, height = 8.3)
-} else {
-  figure <- figure + theme(
-    legend.position = "top", legend.title = element_blank(),
-    legend.text = element_text(size = 14), legend.margin = margin(0, 0, 2, 0),
-    panel.grid.major.x = element_blank(), panel.grid.minor.x = element_line(colour = "grey85")
+figure <- figure +
+  labs(title = NULL, subtitle = NULL, caption = NULL, x = NULL, colour = NULL) +
+  theme(
+    legend.position = "top",
+    legend.margin = margin(),
+    legend.box.spacing = grid::unit(2, "pt"),
+    legend.text = element_text(size = if (figures) 12 else 13),
+    strip.text = element_text(size = 14),
+    # Separate tasks without splitting the markers within each task.
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_line(colour = "grey85"),
+    axis.text = element_text(size = 13),
+    axis.text.x = element_text(angle = 45, hjust = 1)
   )
-  write_plot(figure, "bench/verbs.svg", length(verbs), height = 8)
-}
+path <- if (figures) "paper/Figures/figures-queries.svg" else "paper/Figures/Figure2_TableAlgebra_speedup.svg"
+write_plot(figure, path, length(verbs), width = 13, height = 8.3)

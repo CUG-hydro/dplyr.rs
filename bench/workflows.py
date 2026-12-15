@@ -34,23 +34,29 @@ def result(cmd, path):
     return header, [tuple(map(cell, header, row)) for row in rows]
 
 
-def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41, dataframes_meta=False):
+def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41,
+            dataframes_meta=False, selected=None):
     label = label or workload
     r = ["Rscript", "--vanilla", HERE / "workflows.R", workload]
     julia = [*JULIA, HERE / "workflows.jl"]
-    commands = [r, [*julia, "tidier", workload], [*julia, "dplyr", workload]]
-    names = ["R dplyr", "TidierData.jl", "TableAlgebra.jl"]
+    standard = [
+        ("R dplyr", r),
+        ("TidierData.jl", [*julia, "tidier", workload]),
+        ("TableAlgebra.jl", [*julia, "dplyr", workload]),
+    ]
     if workload in EXAMPLES or workload == "huber":
-        commands.append([*julia, "pure", workload])
-        names.append("TableAlgebra.jl (pure)")
+        standard.append(("TableAlgebra.jl (pure)", [*julia, "pure", workload]))
     if dataframes_meta:
-        commands.append([*julia, "meta", workload])
-        names.append("DataFramesMeta.jl")
+        standard.append(("DataFramesMeta.jl", [*julia, "meta", workload]))
+    baseline_entry = None
     if baseline:
-        commands.append([*JULIA, f"--project={baseline}", HERE / "workflows.jl", "dplyr", workload])
-        names.append("TableAlgebra.jl (baseline)")
+        baseline_entry = ("TableAlgebra.jl (baseline)",
+                          [*JULIA, f"--project={baseline}", HERE / "workflows.jl", "dplyr", workload])
     header, expected = result(r, path)
-    for name, cmd in zip(names[1:], commands[1:]):
+    standard_names = {name for name, _ in standard}
+    for name, cmd in [*standard[1:], *([baseline_entry] if baseline_entry else [])]:
+        if name in standard_names and selected is not None and name not in selected:
+            continue
         got_header, got = result(cmd, path)
         assert got_header == header and len(got) == len(expected), (workload, name, got_header)
         for a, b in zip(got, expected):
@@ -59,6 +65,12 @@ def measure(workload, path, reps, label=None, baseline=None, *, warm_reps=41, da
                 for x, y in zip(a, b)
             ), (workload, name, a, b)
     print(f"{label}: {len(expected)} rows; values and order match.", flush=True)
+    entries = [entry for entry in standard if selected is None or entry[0] in selected]
+    if not entries:
+        raise SystemExit(f"{workload}: no selected engine available")
+    if baseline_entry:
+        entries.append(baseline_entry)
+    names, commands = zip(*entries)
     if not reps:
         return
     results = [[] for _ in commands]
@@ -124,13 +136,22 @@ if __name__ == "__main__":
     parser.add_argument("--baseline-project", type=Path, help="also compare a previous Julia package environment")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--dataframes-meta", action="store_true", help="add DataFramesMeta.jl for the five figure cases")
+    parser.add_argument("--engine", action="append", choices=("r", "tidier", "meta", "dplyr", "pure"),
+                        help="engine to measure; repeat to select several (default: all)")
     args = parser.parse_args()
     if args.dataframes_meta and args.case not in ("examples", *EXAMPLES, "huber"):
         parser.error("--dataframes-meta requires --case examples, huber, or one of the four example names")
+    if args.engine and "meta" in args.engine and not args.dataframes_meta:
+        parser.error("--engine meta requires --dataframes-meta")
     if min(args.reps, *args.flight_copies) < 1:
         parser.error("reps and copy counts must be positive")
     if args.baseline_project and not (args.baseline_project / "Project.toml").is_file():
         parser.error("baseline project must contain Project.toml")
+    selected = None
+    if args.engine:
+        selected = { {"r": "R dplyr", "tidier": "TidierData.jl", "meta": "DataFramesMeta.jl",
+                      "dplyr": "TableAlgebra.jl", "pure": "TableAlgebra.jl (pure)"}[code]
+                     for code in args.engine }
     reps = 0 if args.verify_only else args.reps
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp)
@@ -150,28 +171,30 @@ if __name__ == "__main__":
             print("| 数据 | 实现 | 首次执行（ms） | 稳定执行（ms） | 进程峰值 RSS（MiB） |", flush=True)
         if args.case == "huber":
             measure("huber", fixtures / "sales.csv", reps, baseline=args.baseline_project,
-                    dataframes_meta=args.dataframes_meta)
+                    dataframes_meta=args.dataframes_meta, selected=selected)
         if args.case == "inventory":
             measure("inventory", fixtures / "demand.bin", reps,
-                    baseline=args.baseline_project, warm_reps=15)
+                    baseline=args.baseline_project, warm_reps=15, selected=selected)
         if args.case == "pbc":
-            measure("pbc", fixtures, reps, baseline=args.baseline_project)
+            measure("pbc", fixtures, reps, baseline=args.baseline_project, selected=selected)
         if args.case == "all":
-            measure("airquality", fixtures / "airquality.csv", reps, baseline=args.baseline_project)
+            measure("airquality", fixtures / "airquality.csv", reps, baseline=args.baseline_project,
+                    selected=selected)
         flights = fixtures / "flights.csv"
         for case, dataset in EXAMPLES.items():
             if args.case in ("all", "examples", case):
                 measure(case, fixtures / f"{dataset}.csv", reps, baseline=args.baseline_project,
-                        dataframes_meta=args.dataframes_meta)
+                        dataframes_meta=args.dataframes_meta, selected=selected)
         if args.case in ("all", "flights"):
             for copies in args.flight_copies:
                 path = flights
                 if copies != 1:
                     path = scratch / f"flights-{copies}.csv"
                     scale_flights(flights, path, copies)
-                measure("flights", path, reps, f"flights ×{copies}", args.baseline_project)
+                measure("flights", path, reps, f"flights ×{copies}", args.baseline_project,
+                        selected=selected)
         if args.case == "mutate":
-            measure("mutate", flights, reps, baseline=args.baseline_project)
+            measure("mutate", flights, reps, baseline=args.baseline_project, selected=selected)
         for case in HOLDOUT:
             if args.case in ("holdout", case):
-                measure(case, flights, reps, baseline=args.baseline_project)
+                measure(case, flights, reps, baseline=args.baseline_project, selected=selected)

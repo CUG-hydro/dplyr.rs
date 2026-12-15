@@ -91,11 +91,11 @@ python3 bench/workflows.py --case inventory --reps 5
 | 目录 | 内容 |
 |---|---|
 | `code/` | Julia、Rust、R 示例，正确性核验与实验驱动。驱动在临时目录生成输入，不向源码目录写数据。 |
-| [`verbs.svg`](verbs.svg) | 图 4（也是 README 主图），沿用[四方历史对照](../bench/verbs.svg)的 16 项任务，加入 DataFramesMeta.jl 后独立复测五种方式。 |
-| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。`r`、`meta`、`tidier`、`dplyr`、`pure` 分别指 R dplyr、DataFramesMeta.jl、TidierData.jl、TableAlgebra.jl 默认路径和纯 Julia 路径。`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
+| [`Figure2_TableAlgebra_speedup.svg`](Figures/Figure2_TableAlgebra_speedup.svg) | 图 4（也是 README 主图），沿用[四方历史对照](../bench/README.md#表操作10-万行四种执行方式对照)的 16 项任务，加入 DataFramesMeta.jl 后独立复测五种方式。 |
+| [`data/queries.csv`](data/queries.csv) | 11 项单动词与 5 项工作流的复测结果。`r`、`meta`、`tidier`、`dplyr`、`pure` 分别指 R dplyr、DataFramesMeta.jl、TidierData.jl、TidyPolars 和 TableAlgebra.jl 路径。`first`、`warm` 为毫秒，`rss_mib` 为 MiB。 |
 | `results/` | 论文补充实验的进程级记录。`packed_keys.csv` 为每对进程的批次中位数（µs），`session.csv` 为每步耗时（ms），`rust.csv` 为进程内中位数（ns）。 |
 
-原始计时日志保留当时的名称 `dplyr.jl`；汇总图表与正文统一显示为 `TableAlgebra.jl`。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
+原始计时日志保留当时的名称 `dplyr.jl`；图 4 图例显示为 `TidyPolars` 和 `TableAlgebra.jl`。五种方式均沿用[历史对照的复现步骤](../bench/README.md#复现)。纯 Julia 进程在加载包前禁用原生库，查询使用 `julia_only=true`。DataFramesMeta.jl 使用其宏及 DataFrames.jl 的分组、连接、拼接和排序接口。单动词取 3 个新进程、稳定 21 次的中位数，工作流分别为 5 个进程、41 次。
 
 在原复现步骤的临时 `DPLYR_BENCH_PROJECT` 中加入 DataFramesMeta.jl 0.15.7 后，按下列命令复测。驱动逐项校验结果，再轮换五种方式的启动次序。`$out/data` 是原步骤准备的示例数据目录。
 
@@ -108,11 +108,13 @@ python3 paper/code/figure4.py "$out/figure4-verbs.log" "$out/figure4-workflows.l
 cp "$out/queries.csv" paper/data/queries.csv
 ```
 
-在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R --paper`，从 `paper/data/queries.csv` 重绘图 4。上述命令在临时目录生成原始日志，并转换为 `paper/data/queries.csv`；正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新；省略 `--paper` 时仍从 `bench/README.md` 绘制四方历史对照。
+只重测部分实现时，给 `bench/verbs.py` 和 `bench/workflows.py` 加 `--engine`（如 `--engine dplyr --engine pure`；可选 `r`、`tidier`、`meta`、`dplyr`、`pure`），再用 `python3 paper/code/figure4.py --existing paper/data/queries.csv "$out/figure4-verbs.log" "$out/figure4-workflows.log" > "$out/queries.csv"` 合并未重测列。
+
+在仓库根目录运行 `Rscript --vanilla bench/plot_verbs.R`（或加 `--paper`）从 `paper/data/queries.csv` 重绘图 4。上述命令在临时目录生成原始日志，并转换为 `paper/data/queries.csv`；正文和附录也读取同一份数据。图 2、图 6 等独立实验不随图 4 更新。
 
 ### 含独立 Rust 路径的扩展图
 
-`Rscript --vanilla bench/plot_verbs.R --figures` 读取[已归档的 Rust 样本](results/queries_rs.csv)，输出 `paper/figures-queries.svg`，无需重新计时。复测沿用前述 16 项输入和采样次数，单线程逐项与 R dplyr 核对。Rust 可执行文件预先构建，构建时间不计入首次查询。
+`Rscript --vanilla bench/plot_verbs.R --figures` 读取[已归档的 Rust 样本](results/queries_rs.csv)，输出 `paper/Figures/figures-queries.svg`，无需重新计时。复测沿用前述 16 项输入和采样次数，单线程逐项与 R dplyr 核对。Rust 可执行文件预先构建，构建时间不计入首次查询。
 
 ```bash
 out=$(mktemp -d)
@@ -144,9 +146,9 @@ julia --startup-file=no --project=bench --threads=1 paper/code/query_cost.jl > "
 POLARS_MAX_THREADS=1 julia --startup-file=no --project=bench --threads=1 paper/code/query_cost.jl peaks trace
 ```
 
-- [图 2](figure-2.png) 使用 [query_backends.csv](results/query_backends.csv)，与早期缓存、宏展开及预热诊断分开。使用新增 `dense_groups.jl` 的同一份源码、同一张 10 万行整数表。6 个单步、3 条组合，每条各测 7 对独立进程，共 126 次。奇数轮先默认、偶数轮先纯 Julia，逐轮轮换查询顺序。`default` 允许调用 Rust，但不一定调用；`pure` 在进程启动前清空 `DPLYR_JL_LIBRARY` 并使用 `@dplyr julia_only=true`。计时后核对结果与动态库加载状态。首次从 `Meta.parse` 到 `Core.eval` 返回结果，含 `@timed` 的 `compile_time`；先在每个进程内算编译占比，三列分别取中位数。这里每个进程只计一条查询，不等同于连续提交 48 条。
+- [图 2](Figures/figure-2.png) 使用 [query_backends.csv](results/query_backends.csv)，与早期缓存、宏展开及预热诊断分开。使用新增 `dense_groups.jl` 的同一份源码、同一张 10 万行整数表。6 个单步、3 条组合，每条各测 7 对独立进程，共 126 次。奇数轮先默认、偶数轮先纯 Julia，逐轮轮换查询顺序。`default` 允许调用 Rust，但不一定调用；`pure` 在进程启动前清空 `DPLYR_JL_LIBRARY` 并使用 `@dplyr julia_only=true`。计时后核对结果与动态库加载状态。首次从 `Meta.parse` 到 `Core.eval` 返回结果，含 `@timed` 的 `compile_time`；先在每个进程内算编译占比，三列分别取中位数。这里每个进程只计一条查询，不等同于连续提交 48 条。
 - `cache.csv`：在临时副本中交替保留、清空 `src/precompile.jl`，各 4 次。计时 `Base.compilecache` 生成整个包缓存的墙钟时间（秒），依赖已缓存，不编译 Rust。
-- `expansion_ab.csv`：两份包副本只相差 `src/precompile.jl`，共用同一 Rust 库。三条查询各轮换 4 对新进程，分别计时 `Meta.parse`、`macroexpand` 和展开后的 `Core.eval`。各阶段 `@timed` 的总耗时与即时编译均以毫秒计。[表 1](query-reuse.png) 在每个进程内以 `expand_ms - expand_jit` 计算宏展开的其余耗时，再分别对 `expand_jit` 和差值取中位数。不包括随后执行时构造 Rust 查询计划的时间。
+- `expansion_ab.csv`：两份包副本只相差 `src/precompile.jl`，共用同一 Rust 库。三条查询各轮换 4 对新进程，分别计时 `Meta.parse`、`macroexpand` 和展开后的 `Core.eval`。各阶段 `@timed` 的总耗时与即时编译均以毫秒计。[表 1](Figures/query-reuse.png) 在每个进程内以 `expand_ms - expand_jit` 计算宏展开的其余耗时，再分别对 `expand_jit` 和差值取中位数。不包括随后执行时构造 Rust 查询计划的时间。
 - `query_cost.csv`（早期独立诊断，不再作为图 2 数据源）：10 万行，100 组，各条件独立启动 7 个进程。`first` 从解析查询到结果返回；`primed` 先在原表上分别运行组成管道的单个操作，再首次提交管道；`expand` 仅计 `Meta.parse` 与 `macroexpand`。后两项是独立诊断，不加到首次时间中。`jit_ms` 为 Julia `@timed` 报告的编译时间，包含在 `elapsed_ms` 中。每次计时后核对结果。
 
 ## Julia 三包对照（第 4.3–4.5 节）
@@ -177,7 +179,7 @@ python3 -B paper/code/startup.py "$out" scale > "$out/scaling.csv"
 
 ## 跨查询编译复用（第 4.6–4.7 节）
 
-[图 5、图 6 与配套表格](query-growth.png) 和第 7.2 节的三路径对照来自同一轮复测。TableAlgebra.jl 使用 `c91ae87` 加本地整数求和与纯 Julia 执行器改动，原生库 `libdplyr_jl.dylib` 的 SHA-256 为 `a8619757d7f9c2d238e7ed974e886f06a928386365383f6df05500b89baacef2`。其余实验各自注明版本与计时边界。
+[图 5、图 6 与配套表格](Figures/query-growth.png) 和第 7.2 节的三路径对照来自同一轮复测。TableAlgebra.jl 使用 `c91ae87` 加本地整数求和与纯 Julia 执行器改动，原生库 `libdplyr_jl.dylib` 的 SHA-256 为 `a8619757d7f9c2d238e7ed974e886f06a928386365383f6df05500b89baacef2`。其余实验各自注明版本与计时边界。
 
 核对第 4.7 节的例子时，ID 1、3、9、10 分别对应 `q01_site`、`q01_zone`、`q03_site`、`q09_site`。第 1 轮中，它们分别是第 7、10、14、19 条提交的查询。按 `round` 和 `id` 配对，按 `position` 还原提交顺序。四包核对列名、数值与行序，不要求整数和浮点数的存储类型相同。
 
